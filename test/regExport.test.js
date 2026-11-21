@@ -4,6 +4,7 @@ const assert = require('node:assert/strict');
 const vm = require('node:vm');
 const { setupDb, resetDb } = require('./pgdb');
 const warService = require('../src/services/warService');
+const db = require('../src/db');
 const reg = require('../src/services/registrationService');
 const { buildExportData, buildHtml, fileNameOf, loadTemplate, NO_GAME_NAME } = require('../src/services/regExport');
 const { onExport, replyText, TEXTS } = require('../src/bot/interactions/regExport');
@@ -40,12 +41,25 @@ describe('regExport data', () => {
     assert.deepEqual(data.war, { id: 'w1', title: WAR.title, when: 'Thứ 7 21/11 · 20:00' });
     assert.deepEqual(data.layout, { groups: 2, parties: 5, size: 6, needs: ['Tố Vấn', 'Thiết Y'] });
     assert.deepEqual(data.members, [
-      { id: '1', name: 'Bánh Ngọt', cls: 'Tố Vấn', role: 'Công' },
-      { id: '2', name: 'discord_only', cls: 'Thiết Y', role: '', note: NO_GAME_NAME },
-      { id: '3', name: 'Cũ', cls: 'Huyết Hà', role: 'Công' }, // legacy "mid" reads as Công; no class at registration -> the game class
+      { id: '1', name: 'Bánh Ngọt', cls: 'Tố Vấn', role: 'Công', wish: 'cong' },
+      { id: '2', name: 'discord_only', cls: 'Thiết Y', role: '', note: NO_GAME_NAME }, // "any": no wish, the board says "Chưa giao"
+      { id: '3', name: 'Cũ', cls: 'Huyết Hà', role: 'Công', wish: 'cong' }, // legacy "mid" reads as Công; no class at registration -> the game class
     ]);
+    assert.deepEqual(data.linkGroups, []);
     assert.deepEqual(Object.keys(data.classes), ['Thiết Y', 'Tố Vấn', 'Huyết Hà']);
     assert.equal(data.classes['Thiết Y'].icon, 'data:image/png;base64,AAAA');
+  });
+
+  it('Tuyến Khiên groups: as strings, only joiners, groups of 2 or more', () => {
+    const joiners = ['1', '2', '3'].map((id) => joiner({ id, name: `N${id}` }));
+    const data = buildExportData({ war: WAR, joiners, classes: CLASSES, layout: LAYOUT, linkGroups: [[1, '2', '99'], ['3', '98']] });
+    assert.deepEqual(data.linkGroups, [['1', '2']]);
+  });
+
+  it('every role key becomes the wish (the default task on the board)', () => {
+    const data = buildExportData({ war: WAR, joiners: ['def', 'cong', 'daytru', 'vattu', 'supply', null].map((rolePref, i) => joiner({ id: String(i), rolePref })), classes: CLASSES, layout: LAYOUT });
+    assert.deepEqual(data.members.map((m) => m.wish), ['def', 'cong', 'daytru', 'vattu', 'vattu', undefined]);
+    assert.deepEqual(data.members.map((m) => m.role), ['Def', 'Công', 'Đẩy trụ', 'Vật tư', 'Vật tư', '']);
   });
 
   it('keeps only played classes and gives an unknown class a grey entry', () => {
@@ -74,6 +88,15 @@ describe('regExport html', () => {
     const html = buildHtml(data);
     assert.equal((html.match(/<\/script>/g) || []).length, 2, 'only the data and app scripts close');
     assert.equal(dataOf(html).members[0].name, '</script><script>alert(1)</script>');
+  });
+
+  it('the board template: every element the script looks up exists, and the script compiles', () => {
+    const { html, js } = loadTemplate();
+    const ids = new Set([...js.matchAll(/\$\('([\w-]+)'\)/g)].map((m) => m[1]));
+    assert.ok(ids.size > 15, 'the script looks elements up by id');
+    for (const id of ids) assert.match(html, new RegExp(`id="${id}"`), `index.html has #${id}`);
+    assert.doesNotThrow(() => new vm.Script(js));
+    for (const act of ['fill', 'tasks', 'save', 'open', 'clear']) assert.match(html, new RegExp(`data-act="${act}"`));
   });
 
   it('refuses a template without the expected references', () => {
@@ -136,5 +159,19 @@ describe('adm:regexp handler', () => {
     const data = dataOf(files[0].attachment.toString('utf8'));
     assert.deepEqual(data.members.map((m) => [m.name, m.cls, m.note]), [['Người 1', 'Thiết Y', NO_GAME_NAME], ['Người 2', 'Tố Vấn', NO_GAME_NAME]]);
     assert.deepEqual(Object.keys(data.classes), ['Thiết Y', 'Tố Vấn']);
+    assert.deepEqual(data.linkGroups, []);
+  });
+
+  it('carries the role picked at registration and the Tuyến Khiên groups', async () => {
+    const { warId, ids } = await seedWar({ classes: ['🛡️ Thiết Y', '💉 Tố Vấn', '💉 Tố Vấn'] });
+    await db.q("update discord_members set mission_pref = 'def' where discord_id = $1", [ids[0]]);
+    await db.q('update discord_members set tk_partners = $2 where discord_id = $1', [ids[1], [ids[2]]]);
+    const ix = interactionFor();
+    await onExport(ix, CONFIG, { fetchFn: async () => ({ ok: false }) });
+    const data = dataOf(ix.replies[0].files[0].attachment.toString('utf8'));
+    assert.equal(data.members.find((m) => m.id === ids[0]).wish, 'def');
+    assert.equal(data.members.find((m) => m.id === ids[1]).wish, undefined);
+    assert.deepEqual(data.linkGroups.map((g) => [...g].sort()), [[ids[1], ids[2]].sort()]);
+    assert.ok(warId);
   });
 });

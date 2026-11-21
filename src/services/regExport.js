@@ -27,28 +27,35 @@ function whenOf(date) {
 }
 
 // war: { _id, title, startAt }; joiners: actSnapshot.listJoiners(); classes: [{ name, tag, color, icon }] in the guild's order
-// (color '#rrggbb' or null, icon a data: URL or null); layout: teamService.layoutOf(); needs: classes every party should have.
+// (color '#rrggbb' or null, icon a data: URL or null); layout: teamService.layoutOf(); needs: classes every party should have;
+// linkGroups: [[discord id]] of the Tuyến Khiên groups among the joiners (actSnapshot.linkGroupsOf).
 // -> the window.XEP_DOI_DATA object. Joiners keep their sign-up order; a class the guild no longer lists still gets an entry (grey).
-function buildExportData({ war, joiners, classes = [], layout, needs = [] }) {
+// Each member: { id, name, cls, role (the role's label, '' for "any"), wish? (the role key: the board's default task), note? }.
+function buildExportData({ war, joiners, classes = [], layout, needs = [], linkGroups = [] }) {
   const byName = new Map();
   for (const c of classes) byName.set(c.name, { tag: c.tag || c.name.slice(0, 2).toUpperCase(), color: c.color || '#999999', icon: c.icon || null });
   // id = the Discord id: stable across downloads, so a lineup saved in the browser still matches after someone joins or leaves
   const members = joiners.map((j) => {
     const cls = plainClass(j.className || j.gameClass || '') || '';
     if (cls && !byName.has(cls)) byName.set(cls, { tag: cls.slice(0, 2).toUpperCase(), color: '#999999', icon: null });
-    const role = normalizeRole(j.rolePref) === 'any' ? '' : plainRoleName(j.rolePref);
+    const wish = normalizeRole(j.rolePref);
+    const role = wish === 'any' ? '' : plainRoleName(j.rolePref);
     const m = { id: String(j.id), name: j.name, cls, role };
+    if (wish !== 'any') m.wish = wish;
     if (!j.linked) m.note = NO_GAME_NAME;
     return m;
   });
   const used = new Set(members.map((m) => m.cls));
   const out = {};
   for (const [name, c] of byName) if (used.has(name)) out[name] = c; // only the classes someone plays: smaller file, shorter filter row
+  const ids = new Set(members.map((m) => m.id));
+  const groups = (linkGroups || []).map((g) => g.map(String).filter((id) => ids.has(id))).filter((g) => g.length >= 2);
   return {
     war: { id: String(war._id), title: war.title, when: whenOf(war.startAt) },
     layout: { groups: layout.groupCount, parties: layout.partiesPerGroup, size: layout.partySize, needs },
     classes: out,
     members,
+    linkGroups: groups,
   };
 }
 
