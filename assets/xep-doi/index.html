@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Xếp đội bang chiến · Thiên Các</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<a class="skip" href="#board">Bỏ qua tới bảng xếp đội</a>
+
+<header class="top">
+  <div class="top-title">
+    <h1 id="war-title">Xếp đội bang chiến</h1>
+    <p class="top-when" id="war-when"></p>
+  </div>
+  <dl class="stats" aria-live="polite">
+    <div><dt>Đã xếp</dt><dd id="stat-placed">0/60</dd></div>
+    <div><dt>Chưa xếp</dt><dd id="stat-left">0</dd></div>
+    <div class="stat-save"><dt>Lưu</dt><dd id="stat-save">Đã lưu trên máy</dd></div>
+  </dl>
+  <div class="top-actions">
+    <button class="btn btn-primary" id="btn-copy" type="button">Sao chép đội hình</button>
+    <div class="menu-wrap">
+      <button class="btn" id="btn-more" type="button" aria-haspopup="true" aria-expanded="false">Thêm ▾</button>
+      <div class="menu" id="menu" role="menu" hidden>
+        <button role="menuitem" type="button" data-act="fill">Xếp tự động vào ô trống</button>
+        <button role="menuitem" type="button" data-act="save">Tải file đội hình (.json)</button>
+        <button role="menuitem" type="button" data-act="open">Mở file đội hình…</button>
+        <button role="menuitem" type="button" data-act="clear" class="danger">Xoá hết, xếp lại từ đầu</button>
+      </div>
+    </div>
+    <input type="file" id="file-open" accept="application/json,.json" hidden>
+  </div>
+</header>
+
+<main class="layout">
+  <section id="board" class="board" aria-label="Bảng xếp đội"></section>
+
+  <aside class="pool" aria-label="Người chưa xếp">
+    <div class="pool-head">
+      <h2>Chưa xếp <span id="pool-count" class="num">0</span></h2>
+      <label class="search">
+        <span class="sr">Tìm tên</span>
+        <input id="search" type="search" placeholder="Tìm tên…" autocomplete="off">
+      </label>
+      <div class="chips" id="chips" role="group" aria-label="Lọc theo phái"></div>
+    </div>
+    <ul class="pool-list" id="pool" data-drop="pool"></ul>
+    <p class="pool-hint">Kéo tên vào ô của PT. Trên điện thoại: chạm tên rồi chạm ô. Kéo tên về đây để bỏ khỏi PT.</p>
+  </aside>
+</main>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script src="data.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

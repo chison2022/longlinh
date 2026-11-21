@@ -45,6 +45,7 @@
     ],
     "assets": [
       "assets/fonts/*",
+      "assets/xep-doi/*",
       "db/schema.sql",
       "activity/schema.sql",
       "config/mailbox-public.pem",

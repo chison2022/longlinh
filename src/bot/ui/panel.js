@@ -67,7 +67,8 @@ function buildPanel({ event = null, stats = null, game = null, roleEmpty = false
       new ActionRowBuilder().addComponents(
         button('adm:create', '⚔️ Tạo bang chiến', ButtonStyle.Primary),
         locked ? button('adm:lock', '🟢 Mở lại', ButtonStyle.Success) : button('adm:lock', '🔒 Chốt', ButtonStyle.Secondary, !canLock),
-        button(has ? `tm:pub:${event._id}` : 'tm:pub', '📢 Công bố', ButtonStyle.Primary, !canPublish)
+        button(has ? `tm:pub:${event._id}` : 'tm:pub', '📢 Công bố', ButtonStyle.Primary, !canPublish),
+        button('adm:regexp', '📋 Dữ liệu đăng ký', ButtonStyle.Secondary, !has)
       )
     )
     .addSeparatorComponents(separator())

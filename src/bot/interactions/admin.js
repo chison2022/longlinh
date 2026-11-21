@@ -23,6 +23,7 @@ const gameRoster = require('./gameRoster');
 const gameMap = require('./gameMap');
 const depart = require('./depart');
 const gameRename = require('./gameRename');
+const regExport = require('./regExport');
 const db = require('../../db');
 const gameRosterService = require('../../services/gameRosterService');
 const { buildDepartDone, messageTexts } = require('../ui/departNotice');
@@ -467,7 +468,7 @@ async function onSheetNow(interaction, config) {
   return interaction.editReply(await sheetViewFor(config, note));
 }
 
-// adm:create | adm:createModal | adm:lock | adm:settings | adm:settingsModal
+// adm:create | adm:createModal | adm:lock | adm:regexp (see ./regExport) | adm:settings | adm:settingsModal
 // | adm:unreg[:r] | adm:unregping:<eid>[:g] | adm:unregok:<eid>[:g] | adm:move:<eid>
 // | adm:sheet | adm:sheetedit | adm:sheetnow | adm:game | adm:gamexlsx | adm:gameup | adm:gameupModal | adm:gameadd | adm:gameaddModal | adm:gameuid | adm:gameuidModal | adm:gmap[:r|:g] | adm:gmapp:<page> | adm:gmapm:<index>:<page>:<ver> | adm:gmaps:<index>:<ver> | adm:gmapsug:<ver> | adm:gmapg:<page>:<ver> | adm:gmapu:<index>:<ver> | adm:gmapdel (see ./gameMap)
 // | adm:depok:<rosterId> | adm:depunlink:<rosterId> | adm:depreg:<rosterId> | adm:depmerge:<rosterId> (the "left the game, still on Discord" notice, see ./depart)
@@ -513,6 +514,8 @@ async function handle(interaction, parts) {
       return onSettingsSubmit(interaction, config);
     case 'lock':
       return onLock(interaction, config);
+    case 'regexp':
+      return regExport.onExport(interaction, config);
     case 'sheet':
       return onSheetView(interaction, config);
     case 'sheetedit':
