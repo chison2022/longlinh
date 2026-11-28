@@ -3,7 +3,7 @@
 const { AttachmentBuilder } = require('discord.js');
 const { loadImage } = require('@napi-rs/canvas');
 const warService = require('../../services/warService');
-const actSnapshot = require('../../services/actSnapshot');
+const joinerList = require('../../services/joiners');
 const { buildExportData, buildHtml, fileNameOf } = require('../../services/regExport');
 const { layoutOf } = require('../../services/teamService');
 const { plainClass, chipColor } = require('../../services/lineupStyle');
@@ -87,11 +87,11 @@ async function classesOf(guild, config, fetchFn = globalThis.fetch) {
 async function onExport(interaction, config, { fetchFn = globalThis.fetch, now = new Date() } = {}) {
   const event = await warService.getCurrentEvent(interaction.guildId);
   if (!event) return interaction.editReply(TEXTS.noEvent);
-  const joiners = await actSnapshot.listJoiners(event._id);
+  const joiners = await joinerList.listJoiners(event._id);
   if (!joiners.length) return interaction.editReply(TEXTS.nobody);
   try {
     const classes = await classesOf(interaction.guild, config, fetchFn);
-    const data = buildExportData({ war: event, joiners, classes, layout: layoutOf(config), needs: [defaults.healerClass, defaults.tankClass], linkGroups: actSnapshot.linkGroupsOf(joiners) });
+    const data = buildExportData({ war: event, joiners, classes, layout: layoutOf(config), needs: [defaults.healerClass, defaults.tankClass], linkGroups: joinerList.linkGroupsOf(joiners) });
     const html = buildHtml(data);
     const file = new AttachmentBuilder(Buffer.from(html, 'utf8'), { name: fileNameOf(event) });
     logEvent('admin', 'reg_export', { ...ixCtx(interaction), eid: String(event._id), joiners: joiners.length, status: event.status });

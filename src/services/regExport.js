@@ -26,9 +26,9 @@ function whenOf(date) {
   return `${dayNameOf(d)} ${formatLocalDateTime(d).replace(' ', ' · ')}`;
 }
 
-// war: { _id, title, startAt }; joiners: actSnapshot.listJoiners(); classes: [{ name, tag, color, icon }] in the guild's order
+// war: { _id, title, startAt }; joiners: joiners.listJoiners(); classes: [{ name, tag, color, icon }] in the guild's order
 // (color '#rrggbb' or null, icon a data: URL or null); layout: teamService.layoutOf(); needs: classes every party should have;
-// linkGroups: [[discord id]] of the Tuyến Khiên groups among the joiners (actSnapshot.linkGroupsOf).
+// linkGroups: [[discord id]] of the Tuyến Khiên groups among the joiners (joiners.linkGroupsOf).
 // -> the window.XEP_DOI_DATA object. Joiners keep their sign-up order; a class the guild no longer lists still gets an entry (grey).
 // Each member: { id, name, cls, role (the role's label, '' for "any"), wish? (the role key: the board's default task), note? }.
 function buildExportData({ war, joiners, classes = [], layout, needs = [], linkGroups = [] }) {

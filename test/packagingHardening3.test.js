@@ -8,7 +8,9 @@ const { execFileSync } = require('node:child_process');
 const { isccCandidates, pkgEnv, renderWsb, xmlEscape, assertWsbEnvSafe, parseArgs } = require('../packaging/build');
 
 const root = path.join(__dirname, '..');
-const read = (...p) => fs.readFileSync(path.join(root, ...p), 'utf8');
+// The working tree may hold CRLF (core.autocrlf on Windows); every marker below is written with LF.
+const CR = String.fromCharCode(13);
+const read = (...p) => fs.readFileSync(path.join(root, ...p), 'utf8').split(CR).join('');
 const iss = read('packaging', 'longlinh.iss');
 const prep = iss.slice(iss.indexOf('function PrepareToInstall'), iss.indexOf('procedure CurStepChanged'));
 

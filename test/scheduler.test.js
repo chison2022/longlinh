@@ -50,7 +50,6 @@ for (const name of ['findFinished', 'markDone', 'findDueLocks', 'lockEvent', 'fi
   warService[name] = record(name);
 }
 
-const actBridge = require('../src/bot/actBridge');
 const openPing = require('../src/bot/openPing');
 const { tick, stop } = require('../src/jobs/scheduler');
 
@@ -148,19 +147,6 @@ describe('scheduler.tick – finish/lock', () => {
     await tick(client, NOW);
     assert.deepEqual(callsOf('findDueLocks'), [[NOW]]);
     assert.deepEqual(callsOf('scheduleRefresh').map((c) => c[1]), ['a', 'b']);
-  });
-  it('copies each war it locks into the Activity database (once, at the lock)', async () => {
-    const seen = [];
-    const real = actBridge.onLocked;
-    actBridge.onLocked = (c, id) => seen.push(id);
-    try {
-      stubs.findDueLocks = async () => [{ _id: 'a' }, { _id: 'b' }];
-      stubs.lockEvent = async (id) => (id === 'a' ? { _id: id, status: 'locked' } : null); // b was locked by somebody else meanwhile
-      await tick(makeClient(), NOW);
-    } finally {
-      actBridge.onLocked = real;
-    }
-    assert.deepEqual(seen, ['a']);
   });
   it('an error in one event does not stop the others', async () => {
     stubs.findDueLocks = async () => [{ _id: 'bad' }, { _id: 'good' }];

@@ -241,16 +241,6 @@ async function claimOpenPing(eventId) {
   return rows.length === 1;
 }
 
-// Wars whose registration is closed (locked / published) in every guild: the ones the Activity can show (the actSnapshot catch-up).
-function listClosed() {
-  return db.q(`${EVENT_SQL} where w.status in ('locked', 'published') order by w.start_at desc`);
-}
-
-// Wars that finished in the last `days` days (the Activity's copy is marked done for them when it missed it).
-function listRecentDone(days = 14) {
-  return db.q(`${EVENT_SQL} where w.status = 'done' and w.start_at > $1`, [new Date(Date.now() - days * 24 * HOUR)]);
-}
-
 // The last `limit` finished wars of a guild, oldest first (the attendance matrix of the sheet).
 async function listLastDone(guildId, limit) {
   const rows = await db.q(`${EVENT_SQL} where w.guild_id = $1 and w.status = 'done' order by w.start_at desc limit $2`, [guildId, limit]);
@@ -335,9 +325,7 @@ module.exports = {
   reopenEvent,
   publishEvent,
   findDueLocks,
-  listClosed,
   claimOpenPing,
-  listRecentDone,
   listLastDone,
   findDueReminders,
   claimReminder,

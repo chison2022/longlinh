@@ -1,4 +1,4 @@
-// The colour of a class icon (pure: no canvas, no DOM; the Activity client and the bot image both feed it pixels).
+// The colour of a class icon (pure: no canvas, no DOM; the caller feeds it pixels).
 // Transparent, grey, near-white and near-black pixels are ignored; the rest vote for their hue (weighted by saturation and brightness),
 // the strongest hue bin wins and its average is normalised so it reads on the dark UI.
 
