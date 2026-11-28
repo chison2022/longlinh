@@ -71,6 +71,9 @@ create table game_characters (
   old_names       text[] not null default '{}', -- earlier names, oldest first (✏️ Đổi tên confirmed by a manager)
   game_uid        text,                         -- in-game character ID, digits only (5-20); null = unknown
   game_uid_by     text,                         -- null = set by a manager / the gate; a Discord id = typed by that member (gn:uid), cleared with their self link
+  note            text,                         -- the managers' note (📊 Báo cáo -> ✏️ Sửa dữ liệu); null = none
+  note_by         text,                         -- Discord id of the manager who wrote it
+  note_at         timestamptz,
   created_at      timestamptz not null default now(),
   updated_at      timestamptz not null default now(),
   unique (guild_id, id)
@@ -144,7 +147,8 @@ create table attendance_entries (
   member_id     bigint references discord_members (id) on delete set null, -- Discord member at import time; null = none found
   how           text not null default 'none' check (how in ('link', 'auto', 'none')),
   stats         jsonb,                          -- optional screen numbers { diem, ha, chet, ... }
-  primary key (war_id, seen_name)
+  round         smallint not null default 1,    -- the round of the evening (an evening may have two result screens)
+  primary key (war_id, round, seen_name)
 );
 create index attendance_entries_character on attendance_entries (character_id);
 

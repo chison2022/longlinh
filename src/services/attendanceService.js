@@ -70,7 +70,7 @@ async function resolve(guildId, names, { members } = {}) {
   const rows = await memberStore.listMembers(guildId, `gc.name is not null and gc.name <> ''`);
   for (const r of rows) links.set(nameKey(r.gameName), r.discordId);
 
-  const infos = (members || (await memberInfos(guildId))).map((m) => ({ id: m.id, name: m.name, bot: m.bot }));
+  const infos = (members || (await memberInfos(guildId))).map((m) => ({ id: m.id, name: m.name, bot: m.bot, roleIds: m.roleIds }));
   const found = await gameRoster.matchGuild(guildId, infos);
   const auto = new Map(); // nameKey of a roster name -> discordId (automatic tiers only: hand pairs are the links above)
   if (found) for (const m of found.match.matched) if (!m.manual) auto.set(nameKey(m.game.name), m.discordId);
@@ -104,14 +104,17 @@ async function resolve(guildId, names, { members } = {}) {
 
 // ---------- save ----------
 
-// One attendance per war: the same eventId replaces the previous import. Each name seen points at its game character (same name key,
-// the one still in the guild first) and at its Discord member. -> the stored attendance { eventId, guildId, importedAt, importedBy, source, entries }
-async function saveAttendance({ guildId, eventId, entries, source = '', importedBy = 'script' }) {
+// One attendance per war and round (an evening may have two rounds, each with its own result screen): the same eventId and round
+// replace the previous import of that round only. Each name seen points at its game character (same name key, the one still in the
+// guild first) and at its Discord member. -> the stored attendance { eventId, guildId, importedAt, importedBy, source, round, entries }
+async function saveAttendance({ guildId, eventId, entries, source = '', importedBy = 'script', round = 1 }) {
   const id = String(eventId);
+  const rnd = Number(round);
+  if (!Number.isInteger(rnd) || rnd < 1 || rnd > 9) throw new Error('lượt phải là số từ 1 đến 9');
   await db.tx(async () => {
     const war = await db.one('update war_events set attendance_at = now(), attendance_source = $2 where id = $1 and guild_id = $3 returning id', [id, source, guildId]);
     if (!war) throw new Error(`no war ${id} in guild ${guildId}`);
-    await db.q('delete from attendance_entries where war_id = $1', [id]);
+    await db.q('delete from attendance_entries where war_id = $1 and round = $2', [id, rnd]);
     const seen = new Set();
     for (const e of entries) {
       if (seen.has(e.gameName)) continue;
@@ -121,26 +124,26 @@ async function saveAttendance({ guildId, eventId, entries, source = '', imported
         [guildId, nameKey(e.gameName) || `#${e.gameName}`]
       );
       const mid = e.discordId ? await memberStore.memberId(guildId, e.discordId) : null;
-      await db.q('insert into attendance_entries (war_id, seen_name, character_id, member_id, how, stats) values ($1, $2, $3, $4, $5, $6)', [
-        id, e.gameName, ch ? ch.id : null, mid, e.how || 'none', e.stats ? JSON.stringify(e.stats) : null,
+      await db.q('insert into attendance_entries (war_id, round, seen_name, character_id, member_id, how, stats) values ($1, $2, $3, $4, $5, $6, $7)', [
+        id, rnd, e.gameName, ch ? ch.id : null, mid, e.how || 'none', e.stats ? JSON.stringify(e.stats) : null,
       ]);
     }
   });
-  const saved = await getAttendance(id);
+  const saved = await getAttendance(id, rnd);
   return saved && { ...saved, importedBy };
 }
 
-// The attendance of one war (null when none was imported).
-async function getAttendance(eventId) {
+// The attendance of one round of a war (null when the war has no import at all; no entries when that round has none).
+async function getAttendance(eventId, round = 1) {
   if (!db.isId(String(eventId))) return null;
   const war = await db.one('select id, guild_id, attendance_at, attendance_source from war_events where id = $1 and attendance_at is not null', [String(eventId)]);
   if (!war) return null;
   const entries = await db.q(
     `select a.seen_name as "gameName", m.discord_id as "discordId", a.how, a.stats from attendance_entries a
-     left join discord_members m on m.id = a.member_id where a.war_id = $1 order by a.seen_name`,
-    [war.id]
+     left join discord_members m on m.id = a.member_id where a.war_id = $1 and a.round = $2 order by a.seen_name`,
+    [war.id, Number(round)]
   );
-  return { eventId: war.id, guildId: war.guild_id, importedAt: war.attendance_at, source: war.attendance_source, entries: entries.map((e) => (e.stats ? e : { gameName: e.gameName, discordId: e.discordId, how: e.how })) };
+  return { eventId: war.id, guildId: war.guild_id, importedAt: war.attendance_at, source: war.attendance_source, round: Number(round), entries: entries.map((e) => (e.stats ? e : { gameName: e.gameName, discordId: e.discordId, how: e.how })) };
 }
 
 // ---------- compare ----------
@@ -189,7 +192,7 @@ function compare(_event, regs, attendance, { names = new Map(), displayNames = n
 // (not counted); an 'unconfirmed' war (see compare) is neither registered nor a no-show, so it stays out of the rate.
 // items may carry `names` (Map discordId -> linked game name) for compare.
 function buildHistory(items) {
-  const sorted = [...items].sort((a, b) => new Date(a.war.startAt) - new Date(b.war.startAt));
+  const sorted = [...items].sort((a, b) => new Date(a.war.startAt) - new Date(b.war.startAt) || (a.war.round || 1) - (b.war.round || 1));
   const people = new Map();
   const person = (id) => {
     if (!people.has(id)) people.set(id, { discordId: id, gameName: '', displayName: '', registered: 0, came: 0, noShow: 0, unconfirmed: 0, walkIn: 0, rate: null, byWar: new Map() });
@@ -216,19 +219,23 @@ function buildHistory(items) {
     }
   }
   for (const p of people.values()) p.rate = p.registered ? p.came / p.registered : null;
-  return { wars: sorted.map((i) => ({ eventId: String(i.war.eventId), title: i.war.title, startAt: i.war.startAt })), people };
+  return { wars: sorted.map((i) => ({ eventId: String(i.war.eventId), warId: String(i.war.warId || i.war.eventId), round: i.war.round || 1, rounds: i.war.rounds || 1, title: i.war.title, startAt: i.war.startAt })), people };
 }
 
-// The last `limit` wars of the guild that HAVE an attendance, with the per-person numbers. Seeded (test) registrations are ignored.
+// The key of one round in the history: the war id alone while the war has one round, "<war id>#<round>" when it has several.
+const roundKey = (warId, round, rounds) => (rounds > 1 ? `${warId}#${round}` : String(warId));
+
+// The last `limit` wars of the guild that HAVE an attendance, with the per-person numbers; a war with several rounds counts each round
+// on its own (one unit per round, the registration of the evening judged against each result screen). Seeded (test) registrations are ignored.
 async function history(guildId, { limit = DEFAULT_LIMIT } = {}) {
   const events = await db.q(`select id as "_id", title, start_at as "startAt" from war_events where guild_id = $1 and attendance_at is not null order by start_at desc limit $2`, [guildId, limit]);
   if (!events.length) return { wars: [], people: new Map() };
   const ids = events.map((e) => e._id);
   const entries = await db.q(
-    `select a.war_id, a.seen_name as "gameName", m.discord_id as "discordId" from attendance_entries a left join discord_members m on m.id = a.member_id where a.war_id = any($1)`,
+    `select a.war_id, a.round, a.seen_name as "gameName", m.discord_id as "discordId" from attendance_entries a left join discord_members m on m.id = a.member_id where a.war_id = any($1)`,
     [ids]
   ); // compare needs no stats / how / source
-  const docs = events.map((e) => ({ eventId: e._id, entries: entries.filter((x) => x.war_id === e._id).map(({ gameName, discordId }) => ({ gameName, discordId })) }));
+  const roundsOf = new Map(events.map((e) => [String(e._id), [...new Set(entries.filter((x) => x.war_id === e._id).map((x) => Number(x.round) || 1))].sort((a, b) => a - b)]));
   const regs = await db.q(
     `select r.war_id as "eventId", m.discord_id as "discordId", m.display_name as "displayName", r.status from registrations r
      join discord_members m on m.id = r.member_id where r.war_id = any($1)`,
@@ -240,9 +247,16 @@ async function history(guildId, { limit = DEFAULT_LIMIT } = {}) {
     if (!regsOf.has(k)) regsOf.set(k, []);
     regsOf.get(k).push(r);
   }
-  const docOf = new Map(docs.map((d) => [String(d.eventId), d]));
   const names = await linkedNames(guildId, regs.map((r) => r.discordId));
-  return buildHistory(events.map((e) => ({ war: { eventId: e._id, title: e.title, startAt: e.startAt }, regs: regsOf.get(String(e._id)) || [], attendance: docOf.get(String(e._id)), names })));
+  const items = [];
+  for (const e of events) {
+    const rounds = roundsOf.get(String(e._id)).length ? roundsOf.get(String(e._id)) : [1];
+    for (const round of rounds) {
+      const attendance = { eventId: e._id, entries: entries.filter((x) => x.war_id === e._id && (Number(x.round) || 1) === round).map(({ gameName, discordId }) => ({ gameName, discordId })) };
+      items.push({ war: { eventId: roundKey(e._id, round, rounds.length), warId: e._id, round, rounds: rounds.length, title: e.title, startAt: e.startAt }, regs: regsOf.get(String(e._id)) || [], attendance, names });
+    }
+  }
+  return buildHistory(items);
 }
 
 // discordId -> the game name the member is linked to (any source); people without a link are not in the Map.
@@ -268,4 +282,4 @@ function latestStartedEvent(guildId, now = new Date()) {
   return warService.findOneWhere('w.guild_id = $1 and w.start_at <= $2 order by w.start_at desc', [guildId, now]);
 }
 
-module.exports = { DEFAULT_LIMIT, parseAttendanceText, memberInfos, resolve, linkedNames, saveAttendance, getAttendance, compare, buildHistory, history, findEventOnDate, latestStartedEvent };
+module.exports = { DEFAULT_LIMIT, roundKey, parseAttendanceText, memberInfos, resolve, linkedNames, saveAttendance, getAttendance, compare, buildHistory, history, findEventOnDate, latestStartedEvent };
