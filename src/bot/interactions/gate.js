@@ -17,7 +17,6 @@ const { findClassRole, unsafeRole, checkRoles, failureLine, roleLabel, roleProbl
 const { discordTs } = require('../../utils/time');
 const { stylesOf, styleOf, editReplyWithEmojiFallback } = require('../classStyle');
 const { invalidateGameNames } = require('../gameNames');
-const { scheduleSync } = require('../sheetSync');
 const { schedulePanelRefresh } = require('../refresher');
 const { messageTexts } = require('../ui/departNotice');
 const { v2Create } = require('../ui/common');
@@ -39,6 +38,7 @@ const TG_GONE = 'Nút này đã cũ. Bấm ✅ Duyệt hoặc ❌ Từ chối.';
 const STATUS_TEXT = { approved: 'đã được duyệt', rejected: 'đã bị từ chối', guest: 'đã chuyển thành Khách (cũ)', cancelled: 'đã bị huỷ', revoked: 'đã bị thu hồi' };
 
 const fromMessage = (interaction) => typeof interaction.isFromMessage === 'function' && interaction.isFromMessage();
+const fromEphemeral = (interaction) => fromMessage(interaction) && Boolean(interaction.message && interaction.message.flags && typeof interaction.message.flags.has === 'function' && interaction.message.flags.has(MessageFlags.Ephemeral));
 const holds = (member, roleId) => Boolean(roleId) && memberRoleIds(member).includes(roleId);
 
 // The clicking member as a GuildMember (roles.add exists): the interaction's own when cached, else fetched.
@@ -151,13 +151,6 @@ async function guestJoin(interaction) {
   return interaction.editReply(ui.ephemeral(GUEST_DONE));
 }
 
-async function onMember(interaction) {
-  const config = await getConfigOrDefault(interaction.guildId);
-  const block = await entryBlock(interaction, config);
-  if (block) return interaction.editReply(block);
-  return interaction.editReply(nameStep());
-}
-
 // token -> { name, free, entry, token } | { stale: true } (the roster changed / the token is damaged)
 function resolveChoice(token, roster) {
   const t = ui.parseToken(token);
@@ -262,24 +255,31 @@ async function onSend(interaction, parts) {
   if (choice.stale) return interaction.editReply(nameStep(ROSTER_CHANGED));
   const className = config.classes[classIndex];
   if (!className) return classStep(interaction, config, choice, '⚠️ Danh sách phái vừa đổi, chọn lại.');
-  const adminChannelId = gateService.gateAdminChannelOf(config);
-  if (!adminChannelId) return interaction.editReply(ui.ephemeral('⚠️ Quản lý chưa chọn kênh nhận yêu cầu vào bang, hãy báo quản lý.'));
-
-  // The in-game ID is required: a missing, bad or taken one sends the member back to the summary to retry (nothing is saved yet).
-  // The chosen character's own ID (a manager may have typed it already) is not a clash.
+  // a bad / taken ID sends the member back to the summary to retry (nothing is saved yet); a name problem back to step 1
   const retryUid = (text) => {
     const instant = config.gateAutoApprove !== false && Boolean(choice.entry) && !choice.free;
     return interaction.editReply(ui.buildSummary({ token: choice.token, classIndex, name: choice.name, free: choice.free, className, styles: stylesOf(interaction.guild, config), fromRoster: rosterClassIndex(config, choice) >= 0, instant, note: `⚠️ ${text}\nBấm Gửi yêu cầu để nhập lại ID.` }));
   };
-  const uidCheck = await gameRoster.checkGameUid(interaction.guildId, interaction.fields.getTextInputValue('uid'), { exceptName: choice.name });
+  return sendRequest(interaction, config, { roster, choice, className, uidInput: interaction.fields.getTextInputValue('uid'), retryUid, retryName: (text) => interaction.editReply(nameStep(text)) });
+}
+
+// The request itself (both the one-form path and the old step path): the in-game ID (required, not taken), the name not held by
+// somebody else, then a pending request + the managers' card, or the auto-approval of a roster name. retryUid / retryName answer
+// what the member has to fix; nothing is saved before every check passed. note = an extra line of the member's confirmation.
+async function sendRequest(interaction, config, { roster, choice, className, uidInput, retryUid, retryName, note = null }) {
+  const adminChannelId = gateService.gateAdminChannelOf(config);
+  if (!adminChannelId) return interaction.editReply(ui.ephemeral('⚠️ Quản lý chưa chọn kênh nhận yêu cầu vào bang, hãy báo quản lý.'));
+
+  // The chosen character's own ID (a manager may have typed it already) is not a clash.
+  const uidCheck = await gameRoster.checkGameUid(interaction.guildId, uidInput, { exceptName: choice.name });
   if (!uidCheck.error && !uidCheck.uid) uidCheck.error = 'Cần nhập ID nhân vật trong game để gửi yêu cầu.';
   if (uidCheck.error) return retryUid(uidCheck.error);
 
   const { avail, holder } = await holderCheck(interaction, roster, choice, { keepMine: true });
-  if (!avail.complete) return interaction.editReply(nameStep(LOADING));
+  if (!avail.complete) return retryName(LOADING);
   if (holder) {
     refused(interaction, holder, choice);
-    return interaction.editReply(nameStep(refuseNote(holder)));
+    return retryName(refuseNote(holder));
   }
 
   const member = await memberOf(interaction);
@@ -313,7 +313,7 @@ async function onSend(interaction, parts) {
   // A typed name (not in the roster) - or an auto-approval that could not finish - waits for a manager as before.
   if (config.gateAutoApprove !== false && choice.entry && !choice.free) {
     const r = await grantMembership(interaction, request, config, 'auto');
-    if (r.notes) return autoApproved(interaction, { request, adminChannelId, texts: ui.approvalTexts(cardInfo), notes: r.notes, name: choice.name, className: canonical });
+    if (r.notes) return autoApproved(interaction, { request, adminChannelId, texts: ui.approvalTexts(cardInfo), notes: r.notes, name: choice.name, className: canonical, note });
     if (r.lost) return interaction.editReply(ui.buildPendingNotice(request));
     if (r.uidClash) {
       // nothing was approved: the request is cancelled without a cooldown and without using up the hourly limit, the member re-enters the ID
@@ -335,11 +335,74 @@ async function onSend(interaction, parts) {
     return interaction.editReply(ui.ephemeral('❌ Không gửi được yêu cầu tới quản lý (bot thiếu quyền ở kênh duyệt). Hãy báo quản lý rồi thử lại.'));
   }
   logEvent('gate', 'request', { ...ixCtx(interaction), rid: String(request._id), gameInRoster: Boolean(choice.entry), free: choice.free, class: canonical, young: cardWarnings({ createdAt: createdAtOf(interaction.user.id), holder: null }).length > 0 });
-  return interaction.editReply(ui.ephemeral(`✅ Đã gửi yêu cầu vào bang\n🎮 **${ui.safe(choice.name, 40)}** · ${ui.safe(plainClass(canonical) || canonical, 40)}\n-# Quản lý duyệt xong, bot sẽ nhắn riêng cho bạn.`));
+  return interaction.editReply(ui.ephemeral(`✅ Đã gửi yêu cầu vào bang\n🎮 **${ui.safe(choice.name, 40)}** · ${ui.safe(plainClass(canonical) || canonical, 40)} · 🆔 ${uidCheck.uid}${note ? `\n${note}` : ''}\n-# Quản lý kiểm tra rồi duyệt; bot sẽ nhắn riêng cho bạn khi có kết quả.`));
+}
+
+// ---------- the one-form path: gate:member / gate:edit open gate:join, its submit sends ----------
+
+// What the member typed last (✏️ Sửa lại reopens the form with it). In memory only, 15 minutes.
+const DRAFT_TTL_MS = 15 * 60 * 1000;
+const drafts = new Map(); // "guild:user" -> { name, uid, classIndex, at }
+const draftKey = (interaction) => `${interaction.guildId}:${interaction.user.id}`;
+function draftOf(interaction, now = Date.now()) {
+  for (const [k, d] of drafts) if (now - d.at > DRAFT_TTL_MS) drafts.delete(k);
+  return drafts.get(draftKey(interaction)) || null;
+}
+
+// The modal must be the FIRST answer (within 3 s): the quick checks (gate on, member already) need no DB; the request checks
+// (pending, cooldown, hourly limit) get 1.5 s, and run again on submit anyway.
+const QUICK_CHECK_MS = 1500;
+async function openJoinForm(interaction) {
+  const say = async (payload) => {
+    await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+    return interaction.editReply(payload);
+  };
+  const config = await getConfigOrDefault(interaction.guildId);
+  if (!isOn(config, 'gate')) return say(ui.ephemeral(GATE_OFF));
+  if (holds(interaction.member, config.memberRoleId)) return say(ui.ephemeral(ALREADY_MEMBER));
+  if (!config.classes || !config.classes.length) return say(ui.ephemeral('⚠️ Bang chưa có danh sách phái, hãy báo quản lý.'));
+  let block = null;
+  try {
+    block = await Promise.race([entryBlock(interaction, config), new Promise((resolve) => setTimeout(() => resolve(null), QUICK_CHECK_MS))]);
+  } catch (err) {
+    console.warn('[gate] quick check failed:', err.message);
+  }
+  if (block) return say(block);
+  return interaction.showModal(ui.joinModal({ classes: config.classes, draft: draftOf(interaction) }));
+}
+
+async function onJoinSubmit(interaction) {
+  const config = await getConfigOrDefault(interaction.guildId, { fresh: true });
+  const block = await entryBlock(interaction, config);
+  if (block) return interaction.editReply(block);
+  const rawName = String(interaction.fields.getTextInputValue('name') || '').trim();
+  const uidInput = String(interaction.fields.getTextInputValue('uid') || '').trim();
+  let picks = [];
+  try {
+    picks = interaction.fields.getStringSelectValues('cls') || [];
+  } catch {
+    picks = []; // an old client without the select: asked to pick again below
+  }
+  const picked = picks.length ? Number(picks[0]) : NaN;
+  drafts.set(draftKey(interaction), { name: rawName, uid: uidInput, classIndex: Number.isInteger(picked) ? picked : null, at: Date.now() });
+  const retry = (text) => interaction.editReply(ui.buildJoinRetry(`⚠️ ${text}`));
+
+  const cleaned = gameRoster.cleanFreeName(rawName);
+  if (cleaned.error) return retry(cleaned.error);
+  const roster = await gameRoster.latest(interaction.guildId);
+  const choice = resolveChoice(ui.freeToken(cleaned.name), roster); // a typed name that IS in the roster is that character
+  if (choice.stale) return retry(ROSTER_CHANGED);
+  // a roster character's class is the game's; the member's pick is used for a name the roster does not have (yet)
+  const own = rosterClassIndex(config, choice);
+  const classIndex = own >= 0 ? own : picked;
+  const className = config.classes[classIndex];
+  if (!className) return retry('Danh sách phái vừa đổi, chọn lại phái.');
+  const note = own >= 0 && Number.isInteger(picked) && picked !== own ? `-# Danh sách game ghi phái **${ui.safe(plainClass(className) || className, 40)}**: bot dùng phái này.` : null;
+  return sendRequest(interaction, config, { roster, choice, className, uidInput, retryUid: retry, retryName: retry, note }); // the draft expires by itself (a failed card post can be retyped from it)
 }
 
 // The member is in: the managers' card (best effort: the member is approved either way) + the member's confirmation.
-async function autoApproved(interaction, { request, adminChannelId, texts, notes, name, className }) {
+async function autoApproved(interaction, { request, adminChannelId, texts, notes, name, className, note = null }) {
   try {
     const channel = await interaction.client.channels.fetch(adminChannelId);
     const msg = await channel.send(v2Create(ui.buildAutoApprovedCard({ texts, requestId: String(request._id), notes })));
@@ -348,7 +411,7 @@ async function autoApproved(interaction, { request, adminChannelId, texts, notes
     console.error('[gate] cannot post the auto-approved card:', err.message);
     logEvent('gate', 'auto_card_failed', { ...ixCtx(interaction), rid: String(request._id), err, lvl: 'warn' });
   }
-  return interaction.editReply(ui.ephemeral(`🎉 Đã vào bang.\n🎮 **${ui.safe(name, 40)}** · ${ui.safe(plainClass(className) || className, 40)}\n-# Các kênh của bang đã mở. Hướng dẫn có trong tin nhắn riêng của bot.`));
+  return interaction.editReply(ui.ephemeral(`🎉 Đã vào bang.\n🎮 **${ui.safe(name, 40)}** · ${ui.safe(plainClass(className) || className, 40)}${note ? `\n${note}` : ''}\n-# Các kênh của bang đã mở. Hướng dẫn có trong tin nhắn riêng của bot.`));
 }
 
 // ---------- roles ----------
@@ -546,7 +609,6 @@ async function grantMembership(interaction, request, config, by) {
   }
   try {
     invalidateGameNames(interaction.guildId);
-    scheduleSync(interaction.client, interaction.guildId);
     schedulePanelRefresh(interaction.client, interaction.guildId);
   } catch (err) {
     console.error('[gate] post-approve refresh:', err.message);
@@ -645,7 +707,6 @@ async function onRevoke(interaction, id) {
   }
   try {
     invalidateGameNames(interaction.guildId);
-    scheduleSync(interaction.client, interaction.guildId);
     schedulePanelRefresh(interaction.client, interaction.guildId);
   } catch (err) {
     console.error('[gate] post-revoke refresh:', err.message);
@@ -676,12 +737,12 @@ async function onReject(interaction, id) {
   if (member) {
     const back = await giveStranger(member, await getConfigOrDefault(interaction.guildId), interaction.guild);
     if (back) notes.push(back);
-    if (reason) {
-      const dm = await dmMember(member, `Yêu cầu vào bang của bạn chưa được duyệt.\nLý do: ${reason}`);
-      if (dm !== true) {
-        logEvent('gate', 'dm_failed', { ...ixCtx(interaction), rid: String(request._id), kind: 'reject', err: dm });
-        notes.push('ℹ️ Không nhắn riêng được lý do cho người xin vào.');
-      }
+    // always told (a typed name is often just not in the game list yet): the request is closed, they may send again later
+    const again = discordTs(new Date(Date.now() + gateService.COOLDOWN_MS), 'R');
+    const dm = await dmMember(member, [`Yêu cầu vào bang **${ui.safe(request.gameName, 40)}** chưa được duyệt, đơn đã huỷ.`, reason ? `Lý do: ${reason}` : null, `Kiểm tra lại tên nhân vật, ID rồi gửi lại ${again} (bấm ⚔️ Xin vào bang ở kênh cổng vào).`].filter(Boolean).join('\n'));
+    if (dm !== true) {
+      logEvent('gate', 'dm_failed', { ...ixCtx(interaction), rid: String(request._id), kind: 'reject', err: dm });
+      notes.push('ℹ️ Không nhắn riêng được cho người xin vào (họ chặn tin nhắn riêng).');
     }
   } else {
     notes.push('ℹ️ Người này đã rời server.');
@@ -709,9 +770,14 @@ async function onAdmin(interaction, parts) {
 async function handle(interaction, parts) {
   const eph1 = { flags: MessageFlags.Ephemeral };
   switch (parts[1]) {
-    case 'member':
-      await interaction.deferReply(eph1);
-      return onMember(interaction);
+    case 'member': // the panel button: the one join form
+    case 'edit': // ✏️ Sửa lại: the same form, filled with what was typed
+      return openJoinForm(interaction);
+    case 'join':
+      // only a form opened from our own ephemeral retry message replaces it; the panel's form must never touch the public panel
+      if (fromEphemeral(interaction)) await interaction.deferUpdate();
+      else await interaction.deferReply(eph1);
+      return onJoinSubmit(interaction);
     case 'guest':
       await interaction.deferReply(eph1);
       return interaction.editReply(ui.ephemeral(GUEST_GONE));

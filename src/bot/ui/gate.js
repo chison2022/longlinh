@@ -1,6 +1,7 @@
 // New-member gate views (pure: no Discord client, no DB). customIds (prefix gate, stateless):
 //  public panel : gate:member
-//  member steps : gate:free (opens the name form gate:freeModal: the name is always typed, there is no list to pick from) | gate:cls:<token> (class select)
+//  member form  : gate:member (panel) / gate:edit (✏️ Sửa lại) open the ONE form gate:join (name + in-game ID + class); its submit sends
+//  old steps    : gate:free (opens the name form gate:freeModal: the name is always typed, there is no list to pick from) | gate:cls:<token> (class select)
 //                 | gate:send:<token>:<classIndex> (opens the ID modal gate:sendModal:<token>:<classIndex>, the real send) | gate:back
 //  approval card: gate:ok:<id> | gate:no:<id> (modal gate:noModal:<id>)      (admin-gated)
 //  guest (only while config.guestRoleId is set; self-serve, nobody approves): gate:gst (panel button) -> confirm step: gate:gyes | gate:gback
@@ -28,6 +29,7 @@ const LABELS = {
   no: '❌ Từ chối',
   revoke: '↩️ Thu hồi',
   free: '⌨️ Nhập tên nhân vật',
+  edit: '✏️ Sửa lại',
   guest: '🤝 Vào làm khách',
   guestYes: '✅ Xác nhận',
   guestBack: '↩ Quay lại',
@@ -50,7 +52,7 @@ function buildGatePanel({ guildName, autoApprove = true, guest = false }) {
     .setAccentColor(BLUE)
     .addTextDisplayComponents(textDisplay(`### 👋 Chào mừng đến ${truncate(guildName, 100)}\nBấm nút bên dưới để xin vào bang.`))
     .addActionRowComponents(new ActionRowBuilder().addComponents(...buttons))
-    .addTextDisplayComponents(textDisplay(autoApprove ? '-# Nhập đúng tên nhân vật của bạn. Tên có trong danh sách game thì vào bang ngay, không có thì chờ quản lý duyệt.' : '-# Thành viên bang cần quản lý duyệt trước khi thấy các kênh của bang.'));
+    .addTextDisplayComponents(textDisplay(autoApprove ? '-# Bấm nút, điền tên nhân vật, ID và phái. Tên có trong danh sách game thì vào bang ngay, chưa có thì quản lý duyệt.' : '-# Bấm nút, điền tên nhân vật, ID và phái. Quản lý duyệt xong bạn mới thấy các kênh của bang.'));
   if (guest) container.addTextDisplayComponents(textDisplay('-# Không chơi trong bang (bạn bè, khách)? Bấm 🤝 Vào làm khách để vào server ngay, không cần duyệt.'));
   return v2Payload([container]);
 }
@@ -133,6 +135,36 @@ function sendModal(token, classIndex) {
         .setDescription('Chỉ chữ số, 5 đến 20 số (xem trong game, mục thông tin nhân vật).')
         .setTextInputComponent(new TextInputBuilder().setCustomId('uid').setStyle(TextInputStyle.Short).setRequired(true).setMaxLength(20))
     );
+}
+
+// The ONE join form: character name, in-game ID, class (a select inside the modal). draft = what the member typed last time
+// ({ name, uid, classIndex }) so ✏️ Sửa lại reopens it filled in. classes = config.classes (a select holds 25 options at most).
+function joinModal({ classes, draft = null }) {
+  const d = draft || {};
+  const name = new TextInputBuilder().setCustomId('name').setStyle(TextInputStyle.Short).setRequired(true).setMaxLength(32).setPlaceholder('Tên như trong game');
+  if (d.name) name.setValue(truncate(d.name, 32));
+  const uid = new TextInputBuilder().setCustomId('uid').setStyle(TextInputStyle.Short).setRequired(true).setMaxLength(20).setPlaceholder('VD: 1869703502');
+  if (d.uid) uid.setValue(truncate(d.uid, 20));
+  const select = new StringSelectMenuBuilder()
+    .setCustomId('cls')
+    .setPlaceholder('Chọn phái…')
+    .setMinValues(1)
+    .setMaxValues(1)
+    .setRequired(true)
+    .addOptions(classes.slice(0, 25).map((c, i) => ({ label: truncate(plainClass(c) || c, 100), value: String(i), default: d.classIndex === i })));
+  return new ModalBuilder()
+    .setCustomId('gate:join')
+    .setTitle('Xin vào bang')
+    .addLabelComponents(
+      new LabelBuilder().setLabel('Tên nhân vật trong game').setDescription('Gõ đúng như trong game, kể cả dấu.').setTextInputComponent(name),
+      new LabelBuilder().setLabel('ID nhân vật').setDescription('5 đến 20 chữ số, xem ở mục thông tin nhân vật trong game.').setTextInputComponent(uid),
+      new LabelBuilder().setLabel('Phái').setDescription('Tên có trong danh sách game thì bot lấy phái theo game.').setStringSelectMenuComponent(select)
+    );
+}
+
+// Something to fix in the join form: what went wrong + ✏️ Sửa lại (reopens the form with what was typed).
+function buildJoinRetry(note) {
+  return ephemeral(`${note}\n-# Bấm ✏️ Sửa lại: form mở lại với những gì bạn đã gõ.`, [new ActionRowBuilder().addComponents(button('gate:edit', LABELS.edit, ButtonStyle.Primary))]);
 }
 
 // The member already has a pending request (a second click): its status.
@@ -265,6 +297,8 @@ function rejectModal(requestId) {
 }
 
 module.exports = {
+  joinModal,
+  buildJoinRetry,
   LABELS,
   safe,
   rosterToken,

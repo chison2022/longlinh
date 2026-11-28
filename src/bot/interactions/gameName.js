@@ -8,7 +8,6 @@ const { memberInfo } = require('../../services/rosterService');
 const { buildPicker, linkLine, meLine, LABELS } = require('../ui/gameName');
 const { invalidateGameNames } = require('../gameNames');
 const { ensureMembers } = require('../memberCache');
-const { scheduleSync } = require('../sheetSync');
 const { logEvent, ixCtx } = require('../../eventLog');
 
 const ROSTER_CHANGED = 'Danh sách game vừa cập nhật. Mở lại để chọn từ danh sách mới.';
@@ -19,7 +18,7 @@ const NOTIFY_MS = 60 * 60 * 1000; // one admin notice per name per hour
 const num = (v) => (Number.isInteger(Number(v)) && Number(v) >= 0 ? Number(v) : 0);
 const infosOf = (interaction) => {
   const members = interaction.guild && interaction.guild.members && interaction.guild.members.cache;
-  return members ? [...members.values()].map(memberInfo).map((m) => ({ id: m.id, name: m.name, username: m.username, bot: m.bot })) : [];
+  return members ? [...members.values()].map(memberInfo).map((m) => ({ id: m.id, name: m.name, username: m.username, bot: m.bot, roleIds: m.roleIds })) : [];
 };
 const nameOf = (interaction) => (interaction.member && interaction.member.displayName) || (interaction.user && (interaction.user.globalName || interaction.user.username)) || '';
 
@@ -131,10 +130,9 @@ async function refuse(interaction, gameName, holder, source = 'self') {
   return `⚠️ ${gameRoster.takenMessage(holder ? holder.source : 'self')}`;
 }
 
-// After any change of a link: the in-game name caches and the Google Sheet follow.
+// After any change of a link: the in-game name caches follow.
 function changed(interaction) {
   invalidateGameNames(interaction.guildId);
-  scheduleSync(interaction.client, interaction.guildId);
 }
 
 // -> { ok: true, saved } | a refusal note (string) for the picker; throws what is not a known refusal

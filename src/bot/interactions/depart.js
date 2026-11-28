@@ -11,7 +11,6 @@ const warService = require('../../services/warService');
 const regService = require('../../services/registrationService');
 const memberStore = require('../../services/members');
 const { memberInfo } = require('../../services/rosterService');
-const { scheduleSync } = require('../sheetSync');
 const { eph } = require('./common');
 const { logEvent, ixCtx } = require('../../eventLog');
 
@@ -46,7 +45,6 @@ async function onUnlink(interaction, config, rosterId) {
   const removed = ids.length ? await gameRoster.removeMappings(guildId, ids) : 0; // also bumps the name caches
   logEvent('roster', 'depart_unlink', { ...ixCtx(interaction), rosterId, asked: ids.length, removed, complete });
   if (removed) {
-    scheduleSync(interaction.client, guildId); // the game names of the sheet
     schedulePanelRefresh(interaction.client, guildId); // the dashboard numbers follow the links
   }
   const base = removed ? `✅ Đã gỡ liên kết tên game của ${removed} người.` : 'Không còn ai cần gỡ (đã gỡ trước đó hoặc đã liên kết lại).';
@@ -73,7 +71,6 @@ async function onUnreg(interaction, config, rosterId) {
   logEvent('roster', 'depart_unreg', { ...ixCtx(interaction), rosterId, eid: String(war._id), asked: ids.length, removed: removed.length, kept: back.size });
   if (removed.length) {
     scheduleRefresh(interaction.client, war._id); // the war message counts
-    scheduleSync(interaction.client, guildId);
     schedulePanelRefresh(interaction.client, guildId);
   }
   const lines = [removed.length ? `✅ Đã gỡ báo danh của ${removed.length} người khỏi **${war.title}**: ${removed.map((id) => `<@${id}>`).join(', ')}` : 'Không còn ai cần gỡ báo danh.'];
@@ -124,7 +121,6 @@ async function onMerge(interaction, config, rosterId) {
     if (res.error) notes.push(`• ID ${had.uid} chưa chuyển sang **${p.game.name}**: ${res.error}`);
   }
   logEvent('roster', 'depart_merge', { ...ixCtx(interaction), rosterId, listed: (notice.merge || []).length, picked: picked.size, merged: pairs.length, uidNotes: notes.length });
-  scheduleSync(interaction.client, guildId);
   schedulePanelRefresh(interaction.client, guildId);
   const lines = [`✅ Đã ghép ${pairs.length} người sang tên trong danh sách game: ${pairs.map((p) => `<@${p.id}> → **${p.game.name}**`).join(', ')}`, ...notes];
   return interaction.editReply({ content: lines.join('\n').slice(0, 1900), allowedMentions: { parse: [] } });

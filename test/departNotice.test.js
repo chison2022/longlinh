@@ -6,16 +6,13 @@ const gameRoster = require('../src/services/gameRosterService');
 const departure = require('../src/services/departureService');
 const guildConfigService = require('../src/services/guildConfigService');
 const refresher = require('../src/bot/refresher');
-const sheetSync = require('../src/bot/sheetSync');
 const { clearMemberCache } = require('../src/bot/memberCache');
 const { sid, vn } = require('./helpers');
 
 let config;
 guildConfigService.getConfigOrDefault = async () => config;
 const panelRefreshed = [];
-const synced = [];
 refresher.schedulePanelRefresh = (...a) => panelRefreshed.push(a);
-sheetSync.scheduleSync = (...a) => synced.push(a);
 const adminHandler = require('../src/bot/interactions/admin');
 const { buildDepartNotice, MAX_LINES } = require('../src/bot/ui/departNotice');
 
@@ -162,7 +159,6 @@ describe('adm:depok / adm:depunlink', () => {
     clearMemberCache();
     config = { ...guildConfigService.defaultConfig(GUILD) };
     panelRefreshed.length = 0;
-    synced.length = 0;
     removed = [];
     latest = R2;
     fetchFails = false;
@@ -236,7 +232,6 @@ describe('adm:depok / adm:depunlink', () => {
     await adminHandler.handle(i, ['adm', 'depunlink', R1._id]);
     assert.deepEqual(removed, [[GUILD, [sid(2), sid(5)]]]);
     assert.match(last(log, 'editReply'), /Đã gỡ liên kết tên game của 2 người/);
-    assert.equal(synced.length, 1, 'the sheet sync is scheduled');
     assert.equal(panelRefreshed.length, 1);
   });
   it('adm:depunlink: nobody left to unlink -> says so and changes nothing', async () => {
@@ -245,7 +240,6 @@ describe('adm:depok / adm:depunlink', () => {
     await adminHandler.handle(i, ['adm', 'depunlink', R1._id]);
     assert.equal(removed.length, 0);
     assert.match(last(log, 'editReply'), /Không còn ai cần gỡ/);
-    assert.equal(synced.length, 0);
   });
   it('adm:depunlink: a notice whose import no longer exists is refused', async () => {
     const { i, log } = interaction();
@@ -318,7 +312,6 @@ describe('adm:depok / adm:depunlink', () => {
     const reply = last(log, 'editReply');
     assert.match(reply.content, /Đã ghép 2 người/);
     assert.deepEqual(reply.allowedMentions, { parse: [] });
-    assert.equal(synced.length, 1);
     assert.equal(panelRefreshed.length, 1);
   });
   it('adm:depmerge: a pair handled since (name taken by somebody, or the person holds another name now) is skipped', async () => {
@@ -423,5 +416,47 @@ describe('buildDepartNotice with "có thể chỉ khác tên"', () => {
   });
   it('nobody of that kind: the notice is the one it always was', () => {
     assert.ok(!json(buildDepartNotice({ rosterId: 'abc123', importedAt: vn(2026, 10, 8, 12), departed: [{ discordId: sid(2), gameName: 'Gone1', source: 'admin' }] })).includes('depmerge'));
+  });
+});
+
+describe('renameHints: a wholly new name found from the numbers of the previous roster', () => {
+  const { renameHints } = departure;
+  const gone = (n, gameName) => ({ discordId: sid(n), gameName, source: 'admin' });
+  const m = (name, className, daysInGuild) => ({ name, className, daysInGuild });
+  // the 20/11 -> 25/11 import of Thiên Các: four people renamed in game, Phượng Hậu really left
+  const before = [m('Teru', 'Toái Mộng', 20), m('Dạ Tiểu Mộng', 'Toái Mộng', 25), m('Bánh Ngọt', 'Tố Vấn', 25), m('Bạch Ly Vũ', 'Tố Vấn', 21), m('BoaBoo', 'Huyết Hà', 25), m('ZALO', 'Thiết Y', 18), m('Phượng Hậu', 'Tố Vấn', 12), m('Thiên Khảii', 'Tố Vấn', 22)];
+  const after = [m('Teru', 'Toái Mộng', 25), m('Dạ Tiểu Mộng', 'Toái Mộng', 30), m('Tomás', 'Tố Vấn', 30), m('BNAT', 'Tố Vấn', 26), m('Boaás', 'Huyết Hà', 30), m('Felkin', 'Thiết Y', 23), m('Thiên Khảii', 'Tố Vấn', 27), m('Vân Nhược Ly', 'Tố Vấn', 3)];
+  const departed = [gone(1, 'Bánh Ngọt'), gone(2, 'Bạch Ly Vũ'), gone(3, 'BoaBoo'), gone(4, 'ZALO'), gone(5, 'Phượng Hậu')];
+  it('pairs each renamed person with the newcomer whose class and days continue the old count; a real departure gets nothing', () => {
+    const hints = renameHints(departed, after, before, [link(9, 'Teru')]);
+    assert.deepEqual(Object.fromEntries([...hints].map(([id, h]) => [id, h.name])), { [sid(1)]: 'Tomás', [sid(2)]: 'BNAT', [sid(3)]: 'Boaás', [sid(4)]: 'Felkin' });
+    assert.equal(hints.has(sid(5)), false);
+  });
+  it('two candidates of the same class and days give no hint (never a guess between two people)', () => {
+    const hints = renameHints([gone(1, 'Bánh Ngọt')], [...after, m('Tomás 2', 'Tố Vấn', 31)], before);
+    assert.equal(hints.has(sid(1)), false);
+  });
+  it('a newcomer somebody else is linked to is not offered; no previous roster or no days gives nothing', () => {
+    assert.equal(renameHints([gone(1, 'Bánh Ngọt')], after, before, [link(7, 'Tomás')]).has(sid(1)), false);
+    assert.equal(renameHints(departed, after, null).size, 0);
+    assert.equal(renameHints([gone(1, 'Bánh Ngọt')], after.map((g) => ({ ...g, daysInGuild: null })), before).size, 0);
+  });
+  it('two departed people pointing at the same newcomer: neither gets it', () => {
+    const hints = renameHints([gone(1, 'Bánh Ngọt'), gone(6, 'Song Sinh')], after, [...before, m('Song Sinh', 'Tố Vấn', 25)]);
+    assert.equal(hints.size, 0);
+  });
+});
+
+
+describe('renameHints with the bot data: the previous roster rows carry today numbers', () => {
+  const { renameHints } = departure;
+  const m = (name, className, daysInGuild) => ({ name, className, daysInGuild });
+  it('the days between the imports come from elapsedDays (6 days of import gap, the game counted 5)', () => {
+    // gameRoster.previous() returns the current rows: the people still here show today's days, only the departed row keeps its old count
+    const prevRows = [m('Teru', 'Toái Mộng', 25), m('Bánh Ngọt', 'Tố Vấn', 25)];
+    const now = [m('Teru', 'Toái Mộng', 25), m('Tomás', 'Tố Vấn', 30)];
+    const gone = [{ discordId: sid(1), gameName: 'Bánh Ngọt', source: 'admin' }];
+    assert.equal(renameHints(gone, now, prevRows).size, 0, 'the median of today-vs-today is 0: no hint without elapsedDays');
+    assert.equal(renameHints(gone, now, prevRows, [], new Map(), { elapsedDays: 6 }).get(sid(1)).name, 'Tomás');
   });
 });

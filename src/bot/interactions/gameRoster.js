@@ -13,7 +13,6 @@ const { ensureMembers, MEMBERS_WARNING } = require('../memberCache');
 const { buildGameUploadModal, buildGameAddModal, buildGameUidModal } = require('../ui/settingsModal');
 const { invalidateGameNames } = require('../gameNames');
 const { schedulePanelRefresh } = require('../refresher');
-const { scheduleSync } = require('../sheetSync');
 const { logEvent, ixCtx } = require('../../eventLog');
 
 const MAX_FILE_BYTES = 2 * 1024 * 1024;
@@ -85,7 +84,7 @@ async function load(interaction, config) {
   const prev = await gameRoster.previous(interaction.guildId);
   const { complete } = await ensureMembers(interaction.guild);
   // "Kẻ lạ mặt" holders are not members yet: they are not offered as Discord-only people (their existing links still count)
-  const infos = [...interaction.guild.members.cache.values()].map(memberInfo).filter((m) => !isStranger(m, config) || mappingsHas(m.id)).map((m) => ({ id: m.id, name: m.name, bot: m.bot }));
+  const infos = [...interaction.guild.members.cache.values()].map(memberInfo).filter((m) => !isStranger(m, config) || mappingsHas(m.id)).map((m) => ({ id: m.id, name: m.name, bot: m.bot, roleIds: m.roleIds }));
   const { match, mappings } = await gameRoster.matchGuild(interaction.guildId, infos, roster);
   const matchedNames = new Set(match.matched.map((m) => m.game));
   const infoName = new Map(infos.map((p) => [p.id, p.name]));
@@ -222,10 +221,11 @@ function onUpload(interaction) {
 
 const CDN_HOST = /^(cdn\.discordapp\.com|media\.discordapp\.net)$/;
 
-// The attachment's bytes from the Discord CDN; throws an Error with a Vietnamese message.
-async function download(att) {
-  if (!/\.xlsx$/i.test(att.name || '')) throw new Error('Chỉ nhận file .xlsx.');
-  if (att.size > MAX_FILE_BYTES) throw new Error('File quá lớn (tối đa 2 MB).');
+// A file a manager uploaded in a modal, read from Discord's CDN with a size cap. ext / kind: the accepted extension and its name.
+async function download(att, { ext = /\.xlsx$/i, kind = '.xlsx', max = MAX_FILE_BYTES } = {}) {
+  if (!ext.test(att.name || '')) throw new Error(`Chỉ nhận file ${kind}.`);
+  const TOO_BIG = `File quá lớn (tối đa ${max >= 1024 * 1024 ? `${Math.round(max / 1024 / 1024)} MB` : `${Math.round(max / 1024)} KB`}).`;
+  if (att.size > max) throw new Error(TOO_BIG);
   let url;
   try {
     url = new URL(att.url);
@@ -240,8 +240,7 @@ async function download(att) {
     throw new Error('Không tải được file từ Discord, thử lại sau.');
   }
   if (!res.ok) throw new Error(`Không tải được file từ Discord (HTTP ${res.status}).`);
-  const TOO_BIG = 'File quá lớn (tối đa 2 MB).';
-  if (Number(res.headers && res.headers.get('content-length')) > MAX_FILE_BYTES) throw new Error(TOO_BIG);
+  if (Number(res.headers && res.headers.get('content-length')) > max) throw new Error(TOO_BIG);
   if (!res.body || typeof res.body.getReader !== 'function') throw new Error('Không tải được file từ Discord, thử lại sau.');
   const chunks = [];
   let received = 0;
@@ -251,7 +250,7 @@ async function download(att) {
       const { done, value } = await reader.read();
       if (done) break;
       received += value.length;
-      if (received > MAX_FILE_BYTES) {
+      if (received > max) {
         await reader.cancel().catch(() => {});
         throw new Error(TOO_BIG);
       }
@@ -288,7 +287,6 @@ async function onUploadSubmit(interaction, config) {
   const prev = await gameRoster.latest(interaction.guildId).catch(() => null); // only for the added / removed counts of the log line
   await gameRoster.saveImport({ guildId: interaction.guildId, importedBy: interaction.user.id, source: att.name, members });
   logImport(interaction, members, prev);
-  scheduleSync(interaction.client, interaction.guildId); // the LongLinh_GameRoster tab
   schedulePanelRefresh(interaction.client, interaction.guildId); // the dashboard shows the roster's size and date
   departNotice.noticeGuild(interaction.client, interaction.guildId, { guild: interaction.guild, config }); // managers hear who left the game right away (never throws; the claim stops a double post with the tick)
   offNotice.noticeGuild(interaction.client, interaction.guildId, { guild: interaction.guild, config }); // ... and who has been off too long without asking (same claim pattern)
@@ -314,7 +312,6 @@ async function onAddSubmit(interaction, config) {
   }
   logEvent('roster', 'manual_add', { ...ixCtx(interaction), ok: true });
   invalidateGameNames(interaction.guildId);
-  scheduleSync(interaction.client, interaction.guildId);
   schedulePanelRefresh(interaction.client, interaction.guildId);
   return interaction.editReply(await buildView(interaction, config, `✅ Đã thêm **${esc(r.member.name)}** (${esc(r.member.className)} · ${esc(r.member.rank)}) vào danh sách game. Người này chọn được tên ở bảng 🎮 và ở cổng vào ngay; lần cập nhật danh sách sau sẽ thay bằng dữ liệu thật.`));
 }
@@ -332,8 +329,7 @@ async function onUidSubmit(interaction, config) {
     return interaction.editReply(`❌ ${r.error}`);
   }
   logEvent('roster', 'game_uid', { ...ixCtx(interaction), ok: true, cleared: !r.uid });
-  scheduleSync(interaction.client, interaction.guildId); // the ThanhVien tab shows the ID
   return interaction.editReply(await buildView(interaction, config, r.uid ? `✅ Đã lưu ID game **${r.uid}** cho **${esc(r.name)}**.` : `✅ Đã xoá ID game của **${esc(r.name)}**.`));
 }
 
-module.exports = { onUid, onUidSubmit, onView, onBack, onXlsx, onUpload, onUploadSubmit, onAdd, onAddSubmit, setImageLoader, MAX_FILE_BYTES, buildEmbedForTest: buildEmbed };
+module.exports = { download, onUid, onUidSubmit, onView, onBack, onXlsx, onUpload, onUploadSubmit, onAdd, onAddSubmit, setImageLoader, MAX_FILE_BYTES, buildEmbedForTest: buildEmbed };

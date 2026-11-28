@@ -53,10 +53,20 @@ async function dropDeparted(client, guildId, gone) {
 
 // The "probably only another name" hints of an import (departure.mergeHints), with the names the automatic match gives to somebody
 // counted as held. A failed read gives no hints at all: everybody is then listed as departed, like before, and the notice still goes out.
+// A rename the names do not show (a wholly new name) is found from the numbers of the previous roster (departure.renameHints): those
+// people keep their registration as well, until a manager confirms the pair.
 async function mergeHintsFor(guildId, departed, roster, linked, members) {
   try {
     const found = await gameRoster.matchGuild(guildId, [...members.values()].map(memberInfo), roster);
-    return departure.mergeHints(departed, roster.members, linked, departure.autoHeldOf(found && found.match));
+    const autoHeld = departure.autoHeldOf(found && found.match);
+    const hints = departure.mergeHints(departed, roster.members, linked, autoHeld);
+    const prev = await gameRoster.previous(guildId);
+    const taken = new Set([...hints.values()].map((h) => h.name));
+    const rest = departed.filter((d) => !hints.has(d.discordId));
+    // the rows of `prev` carry today's numbers (only a departed character keeps its old ones): the days come from the import dates
+    const elapsedDays = prev && prev.importedAt && roster.importedAt ? (new Date(roster.importedAt) - new Date(prev.importedAt)) / 86400000 : null;
+    for (const [id, h] of departure.renameHints(rest, roster.members, prev && prev.members, linked, autoHeld, { elapsedDays })) if (!taken.has(h.name)) hints.set(id, h);
+    return hints;
   } catch (err) {
     console.warn(`[departNotice] guild ${guildId}: no merge hints:`, err.message);
     return new Map();

@@ -258,6 +258,7 @@ function interactionOf(w, { user = USER, name = 'Beta Boss', roleIds = [], admin
   return { i, log, member };
 }
 const last = (log, kind = 'editReply') => log.filter((l) => l[0] === kind).pop()[1];
+const formOpened = (log) => log.length === 1 && log[0][0] === 'showModal' && log[0][1].toJSON().custom_id === 'gate:join';
 const jsonRows = (view) => view.components.map((r) => r.toJSON());
 const optionsOf = (view) => jsonRows(view)[0].components[0].options;
 const textOf = (payload) => assertV2Message(payload, { forCreate: !('embeds' in payload) }).text;
@@ -295,7 +296,6 @@ beforeEach(() => {
 });
 after(() => {
   eventLog.setSink(null);
-  require('../src/bot/sheetSync').cancelScheduled();
   require('../src/bot/refresher').cancelScheduled();
 });
 
@@ -515,8 +515,8 @@ describe('the gate panel', () => {
     const payload = ui.buildGatePanel({ guildName: 'Bang Thử Nghiệm' });
     const v2 = assertV2Message(payload);
     assert.match(v2.text, /### 👋 Chào mừng đến Bang Thử Nghiệm\nBấm nút bên dưới để xin vào bang\./);
-    assert.match(v2.text, /-# Nhập đúng tên nhân vật của bạn\. Tên có trong danh sách game thì vào bang ngay/, "auto-approval on by default");
-    assert.match(textOf(ui.buildGatePanel({ guildName: "X", autoApprove: false })), /-# Thành viên bang cần quản lý duyệt trước khi thấy các kênh của bang./);
+    assert.match(v2.text, /-# Bấm nút, điền tên nhân vật, ID và phái\. Tên có trong danh sách game thì vào bang ngay/, "auto-approval on by default");
+    assert.match(textOf(ui.buildGatePanel({ guildName: "X", autoApprove: false })), /-# Bấm nút, điền tên nhân vật, ID và phái\. Quản lý duyệt xong/);
     assert.ok(!/Khách|ghé chơi/.test(v2.text));
     assert.deepEqual(v2.buttons.map((b) => [b.custom_id, b.label]), [['gate:member', '⚔️ Xin vào bang Bang Thử Nghiệm']]);
     assertV2Message(require('../src/bot/ui/common').v2Create(payload), { forCreate: true });
@@ -608,20 +608,79 @@ describe('gate:guest / gate:swguest / gate:tg: the guest path is gone', () => {
 // ---------- member flow ----------
 
 describe('gate:member', () => {
-  it('opens an ephemeral step with ONE button that opens the name form: no list of names to pick from, whatever the roster', async () => {
+  it('opens ONE form at once (name, in-game ID, class select): no step message, no roster name shown', async () => {
     const w = world();
     const { i, log } = interactionOf(w);
     await gate.handle(i, ['gate', 'member']);
-    assert.equal(log[0][1].flags, 64);
-    const v = last(log);
-    assertMessage(v);
-    assert.match(v.content, /\(1\/3\): nhập tên nhân vật trong game/);
-    assert.deepEqual(jsonRows(v).map((r) => r.components.map((c) => [c.custom_id, c.label])), [[['gate:free', '⌨️ Nhập tên nhân vật']]]);
-    assert.ok(!JSON.stringify(jsonRows(v)).includes('Beta Boss'), 'no roster name is shown');
-    roster = null;
-    const none = interactionOf(w);
-    await gate.handle(none.i, ['gate', 'member']);
-    assert.deepEqual(jsonRows(last(none.log)).map((r) => r.components.map((c) => c.custom_id)), [['gate:free']]);
+    assert.ok(formOpened(log), JSON.stringify(log.map((l) => l[0])));
+    const m = assertModal(log[0][1]);
+    assert.equal(m.title, 'Xin vào bang');
+    assert.deepEqual(m.components.map((l) => [l.label, l.component.custom_id, l.component.type]), [['Tên nhân vật trong game', 'name', 4], ['ID nhân vật', 'uid', 4], ['Phái', 'cls', 3]]);
+    assert.equal(m.components[2].component.options.length, config.classes.length);
+    assert.ok(!JSON.stringify(m).includes('Beta Boss'), 'no roster name is shown');
+  });
+  it('the form submit: a roster name is that character with the GAME class (the pick is overridden and said so); a new name waits for a manager with the picked class, at once', async () => {
+    const w = world({ members: [[ADMIN, 'Quản Lý', []]] });
+    const join = (fields, cls, opts = {}) => {
+      const x = interactionOf(w, { fields, fromMessage: false, ...opts });
+      x.i.fields.getStringSelectValues = () => [String(cls)];
+      return x;
+    };
+    const a = join({ name: 'beta boss', uid: UID }, 1); // Beta Boss is Thiết Y (index 0) in the roster
+    await gate.handle(a.i, ['gate', 'join']);
+    assert.equal(a.log[0][0], 'deferReply');
+    assert.equal(reqs[0].gameName, 'Beta Boss');
+    assert.equal(reqs[0].className, config.classes[0]);
+    assert.match(last(a.log).content, /Đã gửi yêu cầu/);
+    assert.match(last(a.log).content, /Danh sách game ghi phái \*\*Thiết Y\*\*: bot dùng phái này/);
+    reqs[0].status = 'approved';
+    const b = join({ name: 'Tên Mới Toanh', uid: '55555555' }, 1, { user: sid(8100), name: 'Người Mới' });
+    await gate.handle(b.i, ['gate', 'join']);
+    assert.equal(reqs[1].gameName, 'Tên Mới Toanh');
+    assert.equal(reqs[1].gameNameFree, true);
+    assert.equal(reqs[1].className, config.classes[1]);
+    assert.match(last(b.log).content, /Đã gửi yêu cầu/);
+    assert.ok(!last(b.log).components.length, 'no extra confirm step for a name the roster does not have');
+  });
+  it('a form opened from the PUBLIC panel answers with a new ephemeral reply, never by editing the panel', async () => {
+    const w = world();
+    const x = interactionOf(w, { fields: { name: 'Tên Lạ', uid: '12ab' }, fromMessage: true, message: { flags: { has: () => false } } });
+    x.i.fields.getStringSelectValues = () => ['1'];
+    await gate.handle(x.i, ['gate', 'join']);
+    assert.equal(x.log[0][0], 'deferReply');
+    assert.equal(x.log[0][1].flags, 64);
+    const y = interactionOf(w, { fields: { name: 'Tên Lạ', uid: UID }, fromMessage: false });
+    y.i.fields.getStringSelectValues = () => {
+      throw new Error('no select');
+    };
+    await gate.handle(y.i, ['gate', 'join']);
+    assert.match(last(y.log).content, /chọn lại phái/, 'an old client without the class select is asked again');
+    assert.equal(reqs.length, 0);
+  });
+  it('a mistake in the form: ✏️ Sửa lại, which reopens the form filled with what was typed; nothing is saved', async () => {
+    const w = world();
+    const x = interactionOf(w, { fields: { name: 'Tên Lạ', uid: '12ab' }, fromMessage: false });
+    x.i.fields.getStringSelectValues = () => ['1'];
+    await gate.handle(x.i, ['gate', 'join']);
+    const v = last(x.log);
+    assert.match(v.content, /⚠️/);
+    assert.deepEqual(jsonRows(v).map((r) => r.components.map((c) => [c.custom_id, c.label])), [[['gate:edit', '✏️ Sửa lại']]]);
+    assert.equal(reqs.length, 0);
+    const again = interactionOf(w);
+    await gate.handle(again.i, ['gate', 'edit']);
+    assert.ok(formOpened(again.log));
+    const m = assertModal(again.log[0][1]);
+    assert.equal(m.components[0].component.value, 'Tên Lạ');
+    assert.equal(m.components[1].component.value, '12ab');
+    assert.deepEqual(m.components[2].component.options.filter((o) => o.default).map((o) => o.value), ['1']);
+    mappings = makeMappings([[sid(8), 'Delta', 'admin']]);
+    const held = interactionOf(w, { fields: { name: 'Delta', uid: UID }, fromMessage: true, message: { flags: { has: () => true } } }); // the ephemeral retry message
+    held.i.fields.getStringSelectValues = () => ['0'];
+    await gate.handle(held.i, ['gate', 'join']);
+    assert.equal(held.log[0][0], 'deferUpdate', 'from the retry message: edited in place');
+    assert.match(last(held.log).content, new RegExp(gameRoster.TAKEN_ADMIN_MSG));
+    assert.equal(jsonRows(last(held.log))[0].components[0].custom_id, 'gate:edit');
+    assert.equal(reqs.length, 0);
   });
   it('the list of an older message (gate:p / gate:pick) answers with the name step: nothing can be picked any more', async () => {
     const w = world();
@@ -789,7 +848,7 @@ describe('gate:member', () => {
     const w = world({ members: [[ADMIN, 'Quản Lý', []]] });
     const a = interactionOf(w);
     await gate.handle(a.i, ['gate', 'member']);
-    assert.match(last(a.log).content, /nhập tên nhân vật trong game/);
+    assert.ok(formOpened(a.log));
     const s = interactionOf(w);
     await gate.handle(s.i, ['gate', 'sendModal', 'f-Người Lạ', '0']);
     assert.equal(reqs[0].gameNameFree, true);
@@ -1014,12 +1073,15 @@ describe('❌ Từ chối', () => {
     assert.deepEqual(ev('gate.reject').map((e) => [e.by, e.reason]), [[ADMIN, true]]);
     assert.deepEqual(saved.mappings, [], 'a rejection links nothing');
   });
-  it('without a reason: no DM', async () => {
+  it('without a reason the member is still told: the request is closed, when to send again', async () => {
     const { w, request, card } = await sendRequest();
     const { i } = interactionOf(w, { user: ADMIN, admin: true, fields: { reason: '' }, message: cardMessageOf(card) });
     await gate.handle(i, ['gate', 'noModal', String(request._id)]);
     assert.equal(reqs[0].status, 'rejected');
-    assert.deepEqual(w.rec.dms, []);
+    assert.equal(w.rec.dms.length, 1);
+    assert.match(w.rec.dms[0][1].content, /chưa được duyệt, đơn đã huỷ/);
+    assert.match(w.rec.dms[0][1].content, /gửi lại <t:\d+:R>/);
+    assert.ok(!/Lý do/.test(w.rec.dms[0][1].content));
   });
   it('rejecting just closes the request: a legacy pending role above the bot does not block it, and the cooldown applies afterwards', async () => {
     config.pendingRoleId = 'r-pending';
@@ -1124,7 +1186,7 @@ describe('🤝 Khách: the self-serve guest path', () => {
     assert.deepEqual(ev('gate.guest_join').map((e) => e.member), [NEW_USER]);
     // no cooldown, no request: the picker for the member path is open at once
     const m = await click(w, 'member', { user: NEW_USER });
-    assert.match(last(m.log).content, /Xin vào bang \(1\/3\)/);
+    assert.ok(formOpened(m.log));
   });
   it('the info card goes to gateAdminChannelId when set; a card that cannot be posted does not undo the guest role', async () => {
     config.gateAdminChannelId = 'c-war';
@@ -1355,8 +1417,7 @@ describe('routing', () => {
     const { i, log } = interactionOf(w, { customId: 'gate:member' });
     Object.assign(i, { inGuild: () => true, isChatInputCommand: () => false, isMessageComponent: () => true, isModalSubmit: () => false, isButton: () => true });
     await routeInteraction(i);
-    assert.equal(log[0][0], 'deferReply');
-    assert.ok(last(log).components.length > 0, 'the picker');
+    assert.ok(formOpened(log), 'the join form');
   });
 });
 
@@ -1529,9 +1590,9 @@ describe('M5: gate request flood control', () => {
   const HOUR = 3600 * 1000;
   const cooldownReq = (status, hoursAgo, extra = {}) => ({ _id: oid(900), guildId: GUILD, discordId: USER, status, decidedAt: new Date(Date.now() - hoursAgo * HOUR), reason: '', ...extra });
 
-  it('a request rejected / cancelled (or an old guest-switched one) within 12 h blocks a new one and says when to retry', async () => {
+  it('a request rejected / cancelled (or an old guest-switched one) within 30 min blocks a new one and says when to retry', async () => {
     for (const status of ['rejected', 'cancelled', 'guest']) {
-      reqs = [cooldownReq(status, 2)];
+      reqs = [cooldownReq(status, 0.25)];
       const w = world();
       const { i, log } = interactionOf(w);
       await gate.handle(i, ['gate', 'member']);
@@ -1544,20 +1605,20 @@ describe('M5: gate request flood control', () => {
       assert.equal(w.rec.sent.length, 0);
     }
   });
-  it('the retry time is decidedAt + 12 h', async () => {
-    const decided = Date.now() - 2 * HOUR;
-    reqs = [cooldownReq('rejected', 2, { decidedAt: new Date(decided) })];
+  it('the retry time is decidedAt + 30 min', async () => {
+    const decided = Date.now() - 0.25 * HOUR;
+    reqs = [cooldownReq('rejected', 0.25, { decidedAt: new Date(decided) })];
     const { i, log } = interactionOf(world());
     await gate.handle(i, ['gate', 'member']);
     const stamps = [...last(log).content.matchAll(/<t:(\d+):R>/g)].map((m) => Number(m[1]));
-    assert.equal(stamps[0], Math.floor((decided + 12 * HOUR) / 1000));
+    assert.equal(stamps[0], Math.floor((decided + 0.5 * HOUR) / 1000));
   });
-  it('after 12 h, an approved request, or a card that could not be posted: no cooldown', async () => {
-    for (const r of [cooldownReq('rejected', 13), cooldownReq('approved', 1), cooldownReq('cancelled', 1, { reason: gateService.CARD_FAILED_REASON }), cooldownReq('rejected', 1, { discordId: sid(7) })]) {
+  it('after 30 min, an approved request, or a card that could not be posted: no cooldown', async () => {
+    for (const r of [cooldownReq('rejected', 0.6), cooldownReq('approved', 0.25), cooldownReq('cancelled', 0.25, { reason: gateService.CARD_FAILED_REASON }), cooldownReq('rejected', 0.25, { discordId: sid(7) })]) {
       reqs = [r];
       const { i, log } = interactionOf(world());
       await gate.handle(i, ['gate', 'member']);
-      assert.equal(last(log).components.length > 0, true);
+      assert.ok(formOpened(log));
     }
   });
   it('3 new requests per hour per member, then "thử lại" with a time', async () => {
@@ -1572,11 +1633,11 @@ describe('M5: gate request flood control', () => {
     assert.match(last(log).content, /⏳ Bạn đã gửi 3 yêu cầu trong 1 giờ qua\. Thử lại <t:\d+:R>/);
     const other = interactionOf(w, { user: sid(8001), name: 'Zed' });
     await gate.handle(other.i, ['gate', 'member']);
-    assert.ok(last(other.log).components.length > 0, 'another member is not affected');
+    assert.ok(formOpened(other.log), 'another member is not affected');
     gateService.resetRequestLimits();
     const again = interactionOf(w);
     await gate.handle(again.i, ['gate', 'member']);
-    assert.ok(last(again.log).components.length > 0);
+    assert.ok(formOpened(again.log));
   });
   it('service: requestBlockedUntil / noteRequest keep a rolling hour', () => {
     gateService.resetRequestLimits();
@@ -1740,7 +1801,7 @@ describe('🆔 game ID at the gate (required)', () => {
     assert.equal(ev('gate.uid_clash').length, 1);
     const again = interactionOf(w);
     await gate.handle(again.i, ['gate', 'member']);
-    assert.ok(last(again.log).components.length > 0, 'the picker opens again: no cooldown');
+    assert.ok(formOpened(again.log), 'the form opens again: no cooldown');
   });
   it('a manager-side clash does not use up the hourly limit either (the request was counted when sent)', async () => {
     const { w, request, card } = await sendRequest();

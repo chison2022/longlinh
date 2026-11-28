@@ -37,7 +37,7 @@ async function loadGameInfo(guild) {
     const epoch = gameRoster.epochOf(key);
     const hit = cache.get(key);
     if (hit && hit.epoch === epoch && Date.now() - hit.at < TTL_MS) return hit.info;
-    const infos = [...members.values()].map(memberInfo).map((m) => ({ id: m.id, name: m.name, bot: m.bot }));
+    const infos = [...members.values()].map(memberInfo).map((m) => ({ id: m.id, name: m.name, bot: m.bot, roleIds: m.roleIds }));
     const found = await gameRoster.matchGuild(guild.id, infos, await gameRoster.latest(guild.id, 'members.name'));
     const info = found ? { names: gameRoster.gameNameMap(found.match), sources: gameRoster.nameSources(found.match) } : none;
     cache.set(key, { info, at: Date.now(), epoch }); // epoch read BEFORE the load: a change meanwhile makes this entry stale at once

@@ -312,12 +312,28 @@ async function removeMappings(guildId, discordIds) {
 
 // The latest import with the Discord match applied (mappings included); null without an import. `roster` may be passed when
 // it is already loaded. -> { roster, mappings, match }
+// The guild's member role id, null when none is set. Errors propagate: a silent null would let a namesake be linked again.
+async function memberRoleOf(guildId) {
+  const { getConfigOrDefault } = require('./guildConfigService'); // lazy: guildConfigService loads more services
+  const config = await getConfigOrDefault(guildId);
+  return (config && config.memberRoleId) || null;
+}
+
 async function matchGuild(guildId, infos, roster) {
   const api = module.exports; // looked up at call time so tests can stub latest / loadMappings
   const doc = roster === undefined ? await api.latest(guildId) : roster;
   if (!doc) return null;
   const mappings = await api.loadMappings(guildId);
-  return { roster: doc, mappings, match: matchDiscord(doc.members, infos, mappings) };
+  // only holders of the guild member role (config.memberRoleId) are matched by name: a namesake who is not in the guild (or whose
+  // role was taken away after a wrong match) is linked only by hand. Infos without roleIds (or no role configured) match as before.
+  const known = infos.filter((i) => Array.isArray(i.roleIds));
+  let roleId = known.length ? await api.memberRoleOf(guildId) : null; // no role data: nothing to filter, no config read
+  if (roleId && known.length && !known.some((i) => i.roleIds.includes(roleId))) {
+    console.warn(`[roster] member role ${roleId} is held by nobody (deleted / re-created?): name match ignores it`);
+    roleId = null; // a stale role id must not switch the name match off for everybody
+  }
+  const people = roleId ? infos.map((i) => (Array.isArray(i.roleIds) && !i.roleIds.includes(roleId) ? { ...i, auto: false } : i)) : infos;
+  return { roster: doc, mappings, match: matchDiscord(doc.members, people, mappings) };
 }
 
 // The import before the latest one, with the characters that were in the guild then: seen before it and not gone by then
@@ -546,11 +562,12 @@ async function renameCharacter(guildId, oldId, newId) {
 }
 
 module.exports = {
+  memberRoleOf,
   ...names,
   ...parse,
   ...match,
   cleanGameUid, checkGameUid, uidHolder, setGameUid, claimGameUid, releaseGameUid, releaseRequestUid, findCharacter, GAME_UID_MIN, GAME_UID_MAX,
   renameChoices, renameCharacter, departedOf, TAKEN_ADMIN_MSG, TAKEN_SELF_MSG, TAKEN_AUTO_MSG, takenMessage, getLink, selfLink, selfUnlink,
   saveImport, addManualMember, latest, byId, latestMeta, latestRanks, epochOf, bump, rosterVersion, previous, loadMappings, setMappings,
-  removeMappings, matchGuild,
+  removeMappings, matchGuild, storedKey,
 };

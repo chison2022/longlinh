@@ -4,6 +4,7 @@ const db = require('../db');
 const memberStore = require('./members');
 const { rowToConfig } = require('./guildConfigService');
 const gameRoster = require('./gameRosterService');
+const { sameClass } = require('./registrationService');
 
 const { nameKey, isCutName, cutStem } = gameRoster;
 
@@ -117,6 +118,54 @@ function mergeHints(departed, roster, linked, autoHeld = new Map()) {
   return hints;
 }
 
+const RENAME_DAY_SLACK = 2; // the rosters are not always imported the day they were filmed: two days either way
+
+// The median of a list of numbers (null for an empty list).
+function median(xs) {
+  if (!xs.length) return null;
+  const s = [...xs].sort((a, b) => a - b);
+  return s[Math.floor(s.length / 2)];
+}
+
+// A rename the game shows only through the numbers: the departed person's old character (in the previous roster) and exactly one
+// newcomer of this roster (a name the previous roster did not have, held by nobody else) have the same class, and the newcomer's
+// days in the guild continue the old count. The old count is the departed character's own row (it is not updated once the character
+// is gone). elapsedDays = the days between the two imports; without it they are read from the characters both member arrays list
+// under the same name (the median of their day differences), which only works when `previous` holds real older numbers
+// (gameRoster.previous() returns today's rows, so the bot passes elapsedDays).
+// Pure and conservative: no class or no days on either side, or two candidates either way, gives no hint.
+// departed: findDeparted(); roster / previous: member arrays [{ name, className, daysInGuild }]; linked / autoHeld: as mergeHints.
+// -> Map(discordId -> { from, name })
+function renameHints(departed, roster, previous, linked = [], autoHeld = new Map(), { elapsedDays = null } = {}) {
+  const now = Array.isArray(roster) ? roster : (roster && roster.members) || [];
+  const before = Array.isArray(previous) ? previous : (previous && previous.members) || [];
+  if (!now.length || !before.length) return new Map();
+  const days = (g) => (g && Number.isFinite(Number(g.daysInGuild)) && g.daysInGuild !== '' && g.daysInGuild !== null ? Number(g.daysInGuild) : null);
+  const prevByKey = new Map(before.filter((g) => g && nameKey(String(g.name || ''))).map((g) => [nameKey(String(g.name)), g]));
+  const elapsed = Number.isFinite(elapsedDays) ? Math.round(elapsedDays) : median(now.map((g) => { const p = prevByKey.get(nameKey(String(g.name || ''))); return p && days(p) !== null && days(g) !== null ? days(g) - days(p) : null; }).filter((x) => x !== null && x >= 0));
+  if (elapsed === null) return new Map();
+  const holder = new Map(autoHeld);
+  for (const l of linked || []) if (nameKey(String(l.gameName || ''))) holder.set(nameKey(String(l.gameName)), l.discordId);
+  const newcomers = now.filter((g) => g && nameKey(String(g.name || '')) && !prevByKey.has(nameKey(String(g.name))) && g.className && days(g) !== null);
+  const pick = new Map(); // discordId -> the one newcomer
+  const claims = new Map(); // newcomer name -> how many departed people point at it
+  for (const d of departed || []) {
+    const p = prevByKey.get(nameKey(String(d.gameName || '')));
+    if (!p || !p.className || days(p) === null) continue;
+    const want = days(p) + elapsed;
+    const cands = newcomers.filter((g) => {
+      const heldBy = holder.get(nameKey(String(g.name)));
+      return (!heldBy || heldBy === d.discordId) && sameClass(g.className, p.className) && Math.abs(days(g) - want) <= RENAME_DAY_SLACK;
+    });
+    if (cands.length !== 1) continue;
+    pick.set(d.discordId, { d, g: cands[0] });
+    claims.set(cands[0].name, (claims.get(cands[0].name) || 0) + 1);
+  }
+  const hints = new Map();
+  for (const [id, { d, g }] of pick) if (claims.get(g.name) === 1) hints.set(id, { from: d.gameName, name: g.name });
+  return hints;
+}
+
 // The in-game ID on the character each of these people is linked to now -> Map(discordId -> { uid, characterId }). People without one are left out.
 async function linkedUids(guildId, discordIds) {
   if (!discordIds || !discordIds.length) return new Map();
@@ -219,4 +268,4 @@ async function listNoticeConfigs() {
   return (await db.q(`select id, settings, created_at, updated_at from guilds where settings->>'adminChannelId' is not null`)).map(rowToConfig);
 }
 
-module.exports = { findDeparted, mergeHints, autoHeldOf, linkedUids, releaseDepartedUid, loadLinked, previousMembers, claimNotice, claimOffNotice, saveNoticeIds, getNotice, listNoticeConfigs, MAX_NOTICE_IDS };
+module.exports = { findDeparted, mergeHints, renameHints, autoHeldOf, linkedUids, releaseDepartedUid, loadLinked, previousMembers, claimNotice, claimOffNotice, saveNoticeIds, getNotice, listNoticeConfigs, MAX_NOTICE_IDS };

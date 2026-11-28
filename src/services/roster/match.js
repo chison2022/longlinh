@@ -74,6 +74,8 @@ function summarize(members, classes = []) {
 // `mappings` may carry `.sources` (Map discordId -> 'admin' | 'self' | 'selfFree', see loadMappings): a self link is matched like a hand
 // pair (it wins over the automatic tiers) but marked with its source; a typed name (selfFree) that is not in the roster is not "stale"
 // but listed in `unlisted` ("không có trong danh sách game").
+// A person with `auto: false` (no guild member role, see gameRosterService.matchGuild) is never matched by name: only a hand / self
+// pair links them; unpaired they stay in `discordOnly`.
 function matchDiscord(members, infos, mappings = null) {
   const sources = mappings && mappings.sources instanceof Map ? mappings.sources : new Map();
   const unlisted = [];
@@ -114,7 +116,8 @@ function matchDiscord(members, infos, mappings = null) {
   }
   const cut = (g) => isCutName(g.name);
   const open = members.filter((g) => !taken.has(g));
-  let left = people.filter((p) => !done.has(p.id));
+  const handOnly = people.filter((p) => !done.has(p.id) && p.auto === false);
+  let left = people.filter((p) => !done.has(p.id) && p.auto !== false);
   const assign = (g, p, how) => {
     taken.add(g);
     matched.push({ game: g, discordId: p.id, how, manual: false });
@@ -142,7 +145,7 @@ function matchDiscord(members, infos, mappings = null) {
     const who = left.filter((p) => fold(p.name).startsWith(stem));
     if (who.length === 1) assign(g, who[0], 'prefix');
   }
-  return { matched, gameOnly: members.filter((g) => !taken.has(g)), discordOnly: left, stale, uncached, unlisted };
+  return { matched, gameOnly: members.filter((g) => !taken.has(g)), discordOnly: [...left, ...handOnly], stale, uncached, unlisted };
 }
 
 // ---------- suggestions ----------

@@ -25,6 +25,7 @@ const makeMappings = (entries = []) => {
 };
 gameRoster.latest = async () => roster;
 gameRoster.loadMappings = async () => mappings;
+gameRoster.memberRoleOf = async () => null; // no guild config in these stubbed tests
 gameRoster.getLink = async () => link;
 gameRoster.selfLink = async (...a) => {
   calls.push(['selfLink', ...a.slice(1, 4)]);

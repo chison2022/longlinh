@@ -8,7 +8,6 @@ const { truncate } = require('../ui/common');
 const { formatLocalDateTime } = require('../../utils/time');
 const { invalidateGameNames } = require('../gameNames');
 const { schedulePanelRefresh } = require('../refresher');
-const { scheduleSync } = require('../sheetSync');
 const { logEvent, ixCtx } = require('../../eventLog');
 
 const esc = (s) => escapeMarkdown(String(s || ''));
@@ -94,7 +93,6 @@ async function handle(interaction, parts) {
     logEvent('roster', 'rename', { ...ixCtx(interaction), ok: !out.error });
     if (out.error) return interaction.editReply(firstView(choices, `❌ ${out.error}`));
     invalidateGameNames(guildId);
-    scheduleSync(interaction.client, guildId);
     schedulePanelRefresh(interaction.client, guildId);
     return interaction.editReply(firstView(await gameRoster.renameChoices(guildId), `✅ **${esc(out.from)}** → **${esc(out.to)}**: đã gộp vào một nhân vật (tên cũ được giữ, liên kết giữ nguyên).${out.note ? '\n' + out.note : ''}`));
   }
