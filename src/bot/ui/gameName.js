@@ -1,6 +1,6 @@
 // Member-facing "Liên kết tên trong game" (pure: no Discord client, no DB). customIds (not admin-gated):
 // gn:open (the persistent panel button / the nudge after ✅ Tham gia) | gn:me | gn:change (compact view -> full picker) | gn:p:<page>:<ver> (◀ ▶) | gn:pick:<page>:<ver> (the select; value =
-// position in the latest roster, <ver> = rosterVersion of the roster it was drawn from) | gn:free (modal gn:freeModal) | gn:unlink.
+// position in the latest roster, <ver> = rosterVersion of the roster it was drawn from) | gn:free (modal gn:freeModal) | gn:unlink | gn:uid (modal gn:uidModal: the member's in-game character ID).
 const { ActionRowBuilder, ButtonBuilder, ButtonStyle, ContainerBuilder, StringSelectMenuBuilder, escapeMarkdown } = require('discord.js');
 const { truncate, textDisplay, v2Payload } = require('./common');
 
@@ -8,12 +8,13 @@ const { truncate, textDisplay, v2Payload } = require('./common');
 const LABELS = {
   open: '🎮 Chọn nhân vật của tôi',
   me: '👤 Xem nhân vật đã liên kết',
+  uid: '🆔 Nhập ID game',
   free: '✏️ Tên tôi không có trong danh sách',
   unlink: 'Gỡ liên kết',
   change: '🔄 Đổi nhân vật',
   adminOwned: 'Nhờ quản lý nếu cần đổi',
   title: '### 🎮 Liên kết tên trong game',
-  intro: 'Chọn nhân vật trong game của bạn để quản lý xếp đội đúng người. Đổi lại lúc nào cũng được.',
+  intro: 'Cho bot biết bạn là ai trong game: lead xếp đội và điểm danh đúng người.\n-# Đổi lại lúc nào cũng được.',
   placeholder: 'Chọn nhân vật của bạn trong game…',
 };
 
@@ -28,7 +29,7 @@ function buildGnPanel() {
   const container = new ContainerBuilder()
     .setAccentColor(0x1e3a8a)
     .addTextDisplayComponents(textDisplay(`${LABELS.title}\n${LABELS.intro}`))
-    .addActionRowComponents(new ActionRowBuilder().addComponents(button('gn:open', LABELS.open, ButtonStyle.Primary), button('gn:me', LABELS.me)));
+    .addActionRowComponents(new ActionRowBuilder().addComponents(button('gn:open', LABELS.open, ButtonStyle.Primary), button('gn:me', LABELS.me), button('gn:uid', LABELS.uid)));
   return v2Payload([container]);
 }
 
@@ -40,6 +41,9 @@ function linkLine(link) {
   if (!link) return 'Bạn **chưa liên kết** nhân vật nào trong game.';
   return `✅ Bạn đang là **${escapeMarkdown(truncate(link.gameName, 60))}** trong game.\n-# ${COMPACT_SOURCE[link.source] || COMPACT_SOURCE.admin}`;
 }
+
+// gn:me: the link line plus the saved in-game ID (or how to add it).
+const meLine = (link) => (link ? `${linkLine(link)}\n${link.gameUid ? `🆔 ID game: ${link.gameUid}` : `🆔 Chưa có ID game — bấm ${LABELS.uid}`}` : linkLine(null));
 
 // The full picker's status line (the member may be about to change the link).
 const currentLine = (link) => (link ? `Bạn đang là **${escapeMarkdown(truncate(link.gameName, 60))}** trong game (${SOURCE_TEXT[link.source] || SOURCE_TEXT.admin}).` : linkLine(null));
@@ -86,9 +90,9 @@ function buildPicker({ link = null, ranked = [], page = 0, ver = '0', hasRoster 
   const rows = [];
   let nav = [];
   if (!hasRoster) {
-    lines.push('Quản lý chưa nhập danh sách thành viên game — bạn có thể tự nhập tên nhân vật.');
+    lines.push('Quản lý chưa nhập danh sách thành viên game. Bạn có thể tự nhập tên nhân vật.');
   } else if (!ranked.length) {
-    lines.push('Không còn tên nào trong danh sách game để chọn (đã có người liên kết) — bấm “Tên tôi không có trong danh sách” để nhập tay.');
+    lines.push('Tên nào trong danh sách game cũng đã có người nhận.\n-# Không thấy tên mình? Bấm ✏️ Tên tôi không có trong danh sách để tự nhập.');
   } else {
     const sel = rosterSelect(ranked, page, ver);
     lines.push(sel.line);
@@ -99,4 +103,4 @@ function buildPicker({ link = null, ranked = [], page = 0, ver = '0', hasRoster 
   return { content: truncate(lines.join('\n'), 2000), components: rows, allowedMentions: { parse: [] } };
 }
 
-module.exports = { LABELS, PAGE_SIZE, buildGnPanel, buildPicker, linkLine, rosterSelect };
+module.exports = { LABELS, PAGE_SIZE, buildGnPanel, buildPicker, linkLine, meLine, rosterSelect };

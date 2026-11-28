@@ -1,7 +1,8 @@
 // Import who really took part in a war (the in-game result screen, transcribed to a text file) and compare it with the registrations.
-//   npm run attendance:import -- --guild <guildId> --file <names.txt> [--event <eventId> | --date YYYY-MM-DD] [--dry] [--force]
+//   npm run attendance:import -- --guild <guildId> --file <names.txt> [--event <eventId> | --date YYYY-MM-DD] [--round N] [--dry] [--force]
 // File lines: `Tên|key=value|key=value…` or just `Tên`; `#` comments and blank lines are skipped. The war defaults to the one
-// that starts on --date (local VN date), else the latest war that has started. A second import of a war replaces the first.
+// that starts on --date (local VN date), else the latest war that has started. --round N (default 1) is the round of the evening when
+// it had several result screens: each round is stored apart, and a second import of the same war and round replaces that round only.
 // --dry prints the summary without writing. Names the bot cannot match to a Discord person ("chưa rõ") stop the save: --force saves
 // anyway (the registrants it cannot rule out are then "chưa xác nhận", not no-shows). Needs PG_URL and PG_CA in .env.
 require('dotenv').config({ quiet: true });
@@ -39,6 +40,8 @@ async function main() {
   const guildId = arg('guild');
   const file = arg('file');
   const dry = process.argv.includes('--dry');
+  const round = arg('round') === undefined ? 1 : Number(arg('round'));
+  if (!Number.isInteger(round) || round < 1 || round > 9) throw new Error('--round phải là số từ 1 đến 9');
   if (!/^\d{17,20}$/.test(String(guildId)) || !file) {
     throw new Error('usage: npm run attendance:import -- --guild <guildId> --file <names.txt> [--event <eventId> | --date YYYY-MM-DD] [--dry]');
   }
@@ -51,7 +54,7 @@ async function main() {
     const parsed = attendance.parseAttendanceText(fs.readFileSync(file, 'utf8'));
     if (!parsed.length) throw new Error('file không có tên nào');
     const event = await pickEvent(guildId);
-    console.log(`trận: ${event.title} (${formatLocalDateTime(new Date(event.startAt))}) ${event._id}`);
+    console.log(`trận: ${event.title} (${formatLocalDateTime(new Date(event.startAt))}) ${event._id}, lượt ${round}`);
     const regs = await listRegistrations(event._id);
     const members = await attendance.memberInfos(guildId, regs);
     const resolved = await attendance.resolve(guildId, parsed.map((p) => p.name), { members });
@@ -70,9 +73,9 @@ async function main() {
     if (cmp.unknown.length && !process.argv.includes('--force')) {
       throw new Error(`còn ${cmp.unknown.length} tên chưa rõ Discord (liệt kê ở trên): liên kết tên game của họ rồi chạy lại, hoặc thêm --force để vẫn lưu (những người đăng ký còn lại sẽ ghi là chưa xác nhận)`);
     }
-    const saved = await attendance.saveAttendance({ guildId, eventId: event._id, entries, source: path.basename(file), importedBy: 'script' });
-    console.log(`saved attendance of war ${saved.eventId}`);
-    eventLog.logEvent('roster', 'attendance_import', { source: 'script', ok: true, guild: guildId, event: String(event._id), present: entries.length, matched, unknown: cmp.unknown.length, came: cmp.came.length, noShow: cmp.noShow.length, walkIn: cmp.walkIn.length });
+    const saved = await attendance.saveAttendance({ guildId, eventId: event._id, entries, source: path.basename(file), importedBy: 'script', round });
+    console.log(`saved attendance of war ${saved.eventId}, round ${round}`);
+    eventLog.logEvent('roster', 'attendance_import', { source: 'script', ok: true, guild: guildId, event: String(event._id), round, present: entries.length, matched, unknown: cmp.unknown.length, came: cmp.came.length, noShow: cmp.noShow.length, walkIn: cmp.walkIn.length });
   } finally {
     await db.disconnectPg();
   }

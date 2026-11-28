@@ -93,7 +93,7 @@ describe('game name links', () => {
     const rows = await chars();
     assert.equal(rows.filter((r) => r.name === 'Người Mới').length, 1);
     assert.equal(rows.find((r) => r.name === 'Người Mới').origin, 'roster');
-    assert.deepEqual(await gr.getLink(G, sid(1)), { gameName: 'Người Mới', source: 'selfFree' });
+    assert.deepEqual(await gr.getLink(G, sid(1)), { gameName: 'Người Mới', source: 'selfFree', gameUid: null, characterId: (await db.one("select id from game_characters where name = 'Người Mới'")).id });
   });
   it('selfLink: refused when somebody else holds the name or an admin paired me; selfUnlink removes only my own link', async () => {
     await gr.setMappings(G, [{ discordId: sid(1), gameName: 'An' }]);
@@ -131,7 +131,7 @@ describe('per-import notice claims (guild settings)', () => {
     assert.equal(await departure.claimNotice(G, 6, T3), true);
     await departure.saveNoticeIds(G, 6, [sid(1), sid(2)], { more: 3, at: T3 });
     await departure.saveNoticeIds(G, 5, [sid(9)]); // not the claimed import: ignored
-    assert.deepEqual(await departure.getNotice(G), { rosterId: '6', ids: [sid(1), sid(2)], more: 3, at: T3, joined: [], warId: null });
+    assert.deepEqual(await departure.getNotice(G), { rosterId: '6', ids: [sid(1), sid(2)], more: 3, at: T3, joined: [], warId: null, merge: [] });
     assert.deepEqual((await departure.listNoticeConfigs()).map((c) => c.guildId), [G]);
   });
   it('claimOffNotice is a separate claim with the same rules', async () => {
@@ -207,4 +207,286 @@ describe('removeRegistrations', () => {
     assert.deepEqual((await reg.listRegistrations(ev._id)).map((r) => r.discordId), [sid(2)]);
     assert.deepEqual(await reg.removeRegistrations('nope', [sid(2)]), []);
   });
+
+  it('a member who left the server goes out of open wars, absent answers too; a published war keeps them', async () => {
+    const w = require('../src/services/warService');
+    const reg = require('../src/services/registrationService');
+    const { dropFromActiveWars } = require('../src/bot/leaverRegs');
+    const open = await w.createEvent({ guildId: G, title: 'BC1', startAt: T3, deadlineAt: T3 });
+    const pub = await w.createEvent({ guildId: G, title: 'BC2', startAt: new Date(T3.getTime() + 864e5), deadlineAt: T3 });
+    await w.publishEvent(pub._id);
+    for (const ev of [open, pub]) {
+      await reg.upsertRegistration({ eventId: ev._id, guildId: G, discordId: sid(1), displayName: 'P1', status: 'absent', className: 'Tố Vấn' });
+      await reg.upsertRegistration({ eventId: ev._id, guildId: G, discordId: sid(2), displayName: 'P2', status: 'join', className: 'Tố Vấn' });
+    }
+    const out = await dropFromActiveWars(null, G, (regs) => regs.map((r) => r.discordId).filter((id) => id !== sid(2)), 'test');
+    assert.deepEqual(out, [{ eventId: String(open._id), removed: [sid(1)] }]);
+    assert.deepEqual((await reg.listRegistrations(open._id)).map((r) => r.discordId), [sid(2)]);
+    assert.equal((await reg.listRegistrations(pub._id)).length, 2);
+  });
 });
+
+describe('in-game character ID (game_uid)', () => {
+  const NOW = new Date('2026-10-20T00:00:00Z');
+  const uidOf = async (name) => (await db.one('select game_uid from game_characters where name = $1', [name])).game_uid;
+
+  it('cleanGameUid: trims, digits only, 5 to 20 of them; empty means none', () => {
+    assert.deepEqual(gr.cleanGameUid('  12345678 '), { uid: '12345678' });
+    assert.deepEqual(gr.cleanGameUid(''), { uid: '' });
+    assert.deepEqual(gr.cleanGameUid(null), { uid: '' });
+    assert.deepEqual(gr.cleanGameUid('00123'), { uid: '00123' }, 'leading zeros kept');
+    for (const bad of ['1234', '1'.repeat(21), '12 345', 'abc12345', '12345a', '١٢٣٤٥٦', '12.345', '-12345']) assert.match(gr.cleanGameUid(bad).error, /chữ số/, bad);
+    assert.equal(gr.cleanGameUid('1'.repeat(20)).uid.length, 20);
+  });
+  it('setGameUid: a manager sets it by name (any spelling), changes it, and removes it with an empty ID', async () => {
+    await save([m('Hắc Phong'), m('An')], T1);
+    assert.deepEqual(await gr.setGameUid(G, ' hac  phong ', '12345678'), { name: 'Hắc Phong', uid: '12345678' });
+    assert.equal(await uidOf('Hắc Phong'), '12345678');
+    assert.equal((await gr.latest(G)).members.find((x) => x.name === 'Hắc Phong').gameUid, '12345678');
+    await gr.setGameUid(G, 'Hắc Phong', '87654321');
+    assert.equal(await uidOf('Hắc Phong'), '87654321');
+    assert.deepEqual(await gr.setGameUid(G, 'Hắc Phong', ''), { name: 'Hắc Phong', uid: null });
+    assert.equal(await uidOf('Hắc Phong'), null);
+    assert.match((await gr.setGameUid(G, 'Không Có', '12345678')).error, /Không tìm thấy nhân vật \*\*Không Có\*\*/);
+    assert.match((await gr.setGameUid(G, 'An', '12x45')).error, /chữ số/);
+  });
+  it('releaseRequestUid: a revoked approval clears its ID only from the request\'s character, never from another holder', async () => {
+    await save([m('An'), m('Bình')], T1);
+    await gr.setGameUid(G, 'An', '11111');
+    await gr.setGameUid(G, 'Bình', '22222');
+    assert.equal(await gr.releaseRequestUid(G, { uid: '22222', gameName: 'an' }), null, 'An does not hold 22222');
+    assert.equal(await uidOf('Bình'), '22222');
+    assert.equal(await gr.releaseRequestUid(G, { uid: '11111', gameName: ' AN ' }), 'An');
+    assert.equal(await uidOf('An'), null);
+    assert.equal(await gr.releaseRequestUid(G, { uid: '', gameName: 'Bình' }), null);
+  });
+  it('an ID is never shared: the holder is named, a departed holder says so and points at ✏️ Đổi tên; no raw DB error', async () => {
+    await save([m('An'), m('Bình'), m('Chi')], T1);
+    await gr.setGameUid(G, 'An', '11111');
+    const dup = await gr.setGameUid(G, 'Bình', '11111');
+    assert.match(dup.error, /thuộc nhân vật \*\*An\*\*/);
+    assert.doesNotMatch(dup.error, /đã rời bang/);
+    assert.equal(await uidOf('Bình'), null);
+    assert.deepEqual(await gr.setGameUid(G, 'An', '11111'), { name: 'An', uid: '11111' }, 'its own ID again is fine');
+    await save([m('Bình'), m('Chi')], T2); // An leaves, keeps the ID
+    const gone = await gr.setGameUid(G, 'Bình', '11111');
+    assert.match(gone.error, /\*\*An\*\* \(đã rời bang\)/);
+    assert.match(gone.error, /Đổi tên/);
+    assert.equal(await uidOf('Bình'), null);
+    assert.match((await gr.checkGameUid(G, '11111')).error, /đã rời bang/);
+    assert.deepEqual(await gr.checkGameUid(G, '22222'), { uid: '22222' });
+    assert.deepEqual(await gr.checkGameUid(G, ''), { uid: '' });
+    assert.match((await gr.checkGameUid(G, 'zz')).error, /chữ số/);
+    await assert.rejects(db.q(`update game_characters set game_uid = '11111' where name = 'Chi'`), (e) => db.isUniqueViolation(e), 'the index itself refuses it');
+  });
+  it('the same ID may exist in two guilds', async () => {
+    await db.q('insert into guilds (id) values ($1)', ['800000000000000002']);
+    await save([m('An')], T1);
+    await gr.saveImport({ guildId: '800000000000000002', source: 'f.xlsx', members: [m('An')], importedAt: T1 });
+    assert.equal((await gr.setGameUid(G, 'An', '12345')).uid, '12345');
+    assert.equal((await gr.setGameUid('800000000000000002', 'An', '12345')).uid, '12345');
+  });
+  it('claimGameUid (the gate): sets an empty ID, same is fine, a different ID or any other holder (departed too) is a clash that writes nothing', async () => {
+    await save([m('An'), m('Bình'), m('Chi'), m('Dũng')], T1);
+    const first = await gr.claimGameUid(G, 'An', '12345');
+    assert.deepEqual([first.status, first.created], ['set', false]);
+    assert.equal(await uidOf('An'), '12345');
+    assert.equal((await gr.claimGameUid(G, 'An', '12345')).status, 'same');
+    const has = await gr.claimGameUid(G, 'An', '99999');
+    assert.equal(has.status, 'clash');
+    assert.match(has.text, /đã có một ID game khác/);
+    assert.equal(await uidOf('An'), '12345');
+    const taken = await gr.claimGameUid(G, 'Bình', '12345');
+    assert.equal(taken.status, 'clash');
+    assert.match(taken.text, /\*\*An\*\*/);
+    assert.equal(await uidOf('Bình'), null);
+    await save([m('Bình'), m('Chi'), m('Dũng')], T2); // An left
+    const gone = await gr.claimGameUid(G, 'Chi', '12345');
+    assert.equal(gone.status, 'clash');
+    assert.match(gone.text, /đã rời bang/);
+  });
+  it('claimGameUid: a name nobody has becomes a typed character that holds the ID (and releaseGameUid removes it again); a typed name that is a DEPARTED character lands on that very row, like the link does', async () => {
+    await save([m('Cũ'), m('An')], T1);
+    await save([m('An')], T2); // Cũ left
+    const departed = await gr.claimGameUid(G, 'cũ', '22222');
+    assert.deepEqual([departed.status, departed.created], ['set', false]);
+    assert.equal(await uidOf('Cũ'), '22222', 'the departed row, not a second one');
+    await gr.setMappings(G, [{ discordId: sid(1), gameName: 'Cũ' }]);
+    assert.equal((await db.one(`select count(*) as n from game_characters where name_key = $1`, [gr.nameKey('Cũ')])).n, 1, 'the link used the same row');
+    assert.equal(await uidOf('Cũ'), '22222');
+    const typed = await gr.claimGameUid(G, 'Người Lạ', '33333');
+    assert.deepEqual([typed.status, typed.created], ['set', true]);
+    assert.equal(await uidOf('Người Lạ'), '33333');
+    await gr.releaseGameUid(G, typed.characterId);
+    assert.equal((await db.one(`select count(*) as n from game_characters where name = 'Người Lạ'`)).n, 0, 'the typed row the claim made is gone');
+    await gr.releaseGameUid(G, departed.characterId);
+    assert.equal(await uidOf('Cũ'), null, 'a linked row only loses the ID');
+  });
+  it('checkGameUid: the picked character already carries a different ID -> refused up front', async () => {
+    await save([m('An')], T1);
+    await gr.setGameUid(G, 'An', '12345');
+    assert.match((await gr.checkGameUid(G, '99999', { exceptName: 'An' })).error, /đã có một ID game khác/);
+    assert.deepEqual(await gr.checkGameUid(G, '99999'), { uid: '99999' }, 'without a chosen character nothing to compare');
+    await save([m('An'), m('Bình')], T2);
+    assert.deepEqual(await gr.checkGameUid(G, '99999', { exceptName: 'Bình' }), { uid: '99999' }, 'a character with no ID takes any free one');
+  });
+  it("checkGameUid: the picked character's own ID is accepted, another character's is not; a pending request reserves its ID", async () => {
+    await save([m('An'), m('Bình')], T1);
+    await gr.setGameUid(G, 'An', '12345');
+    assert.match((await gr.checkGameUid(G, '12345')).error, /\*\*An\*\*/);
+    assert.deepEqual(await gr.checkGameUid(G, '12345', { exceptName: 'an' }), { uid: '12345' });
+    assert.match((await gr.checkGameUid(G, '12345', { exceptName: 'Bình' })).error, /\*\*An\*\*/);
+    await db.q(`insert into discord_members (guild_id, discord_id, display_name) values ($1, $2, 'X')`, [G, sid(1)]);
+    const mid = (await db.one('select id from discord_members where discord_id = $1', [sid(1)])).id;
+    await db.q(`insert into gate_requests (id, guild_id, member_id, game_name, game_uid, status) values ($1, $2, $3, 'Q', '77777', 'pending')`, [db.newId(), G, mid]);
+    assert.match((await gr.checkGameUid(G, '77777')).error, /người khác dùng để xin vào bang/);
+    assert.deepEqual(await gr.checkGameUid(G, '88888'), { uid: '88888' });
+  });
+  it('renameCharacter: the ID moves from the old row to the surviving one (the new row held none); the unique index is never hit', async () => {
+    await save([m('Cũ', { daysInGuild: 40 }), m('An')], T1);
+    await gr.setGameUid(G, 'Cũ', '12345678');
+    await save([m('Mới', { daysInGuild: 44 }), m('An')], T2);
+    const { left, fresh } = await gr.renameChoices(G, NOW);
+    const out = await gr.renameCharacter(G, left.find((c) => c.name === 'Cũ').id, fresh.find((c) => c.name === 'Mới').id);
+    assert.deepEqual(out, { from: 'Cũ', to: 'Mới' });
+    assert.equal(await uidOf('Mới'), '12345678');
+    assert.equal((await db.one(`select count(*) as n from game_characters where game_uid = '12345678'`)).n, 1);
+  });
+  it('renameCharacter: two different IDs - the old one is kept and the manager is told what was dropped', async () => {
+    await save([m('Cũ', { daysInGuild: 40 }), m('An')], T1);
+    await gr.setGameUid(G, 'Cũ', '11111');
+    await save([m('Mới', { daysInGuild: 44 }), m('An')], T2);
+    await gr.setGameUid(G, 'Mới', '22222');
+    const { left, fresh } = await gr.renameChoices(G, NOW);
+    const out = await gr.renameCharacter(G, left.find((c) => c.name === 'Cũ').id, fresh.find((c) => c.name === 'Mới').id);
+    assert.equal(await uidOf('Mới'), '11111');
+    assert.match(out.note, /giữ \*\*11111\*\*.*bỏ \*\*22222\*\*/);
+  });
+  it("renameCharacter: no ID on the old row keeps the new row's; the old row's wins when both have one", async () => {
+    await save([m('Cũ', { daysInGuild: 40 }), m('Cũ2', { daysInGuild: 40 }), m('An')], T1);
+    await save([m('Mới', { daysInGuild: 44 }), m('Mới2', { daysInGuild: 44 }), m('An')], T2);
+    await gr.setGameUid(G, 'Mới', '31111');
+    await db.q(`update game_characters set game_uid = '42222' where name = 'Cũ2'`); // departed: the manager form only finds active ones
+    await gr.setGameUid(G, 'Mới2', '43333');
+    const { left, fresh } = await gr.renameChoices(G, NOW);
+    const L = (n) => left.find((c) => c.name === n).id;
+    const F = (n) => fresh.find((c) => c.name === n).id;
+    assert.ok(!(await gr.renameCharacter(G, L('Cũ'), F('Mới'))).error);
+    assert.equal(await uidOf('Mới'), '31111');
+    assert.ok(!(await gr.renameCharacter(G, L('Cũ2'), F('Mới2'))).error);
+    assert.equal(await uidOf('Mới2'), '42222', "the old row's ID");
+    assert.equal((await db.one(`select count(*) as n from game_characters where game_uid is not null`)).n, 2);
+  });
+});
+
+describe('IDs typed by a member (game_uid_by)', () => {
+  const A = sid(1);
+  const B = sid(2);
+  const row = (name) => db.one('select game_uid, game_uid_by from game_characters where name = $1 order by id limit 1', [name]);
+  const typed = async (who, name, uid) => {
+    await gr.selfLink(G, who, name, { displayName: 'N' });
+    const link = await gr.getLink(G, who);
+    return gr.claimGameUid(G, name, uid, { characterId: link.characterId, by: who });
+  };
+  beforeEach(() => save([m('An'), m('Bình'), m('Chi')], T1));
+
+  it('a member-typed ID records who typed it; a manager (setGameUid) or the gate (claim without by) leaves it null', async () => {
+    assert.equal((await typed(A, 'An', '11111')).status, 'set');
+    assert.deepEqual(await row('An'), { game_uid: '11111', game_uid_by: A });
+    await gr.setGameUid(G, 'An', '22222');
+    assert.deepEqual(await row('An'), { game_uid: '22222', game_uid_by: null }, 'the manager took it over');
+    assert.equal((await gr.claimGameUid(G, 'Bình', '33333')).status, 'set');
+    assert.deepEqual(await row('Bình'), { game_uid: '33333', game_uid_by: null });
+    await gr.setGameUid(G, 'An', '');
+    assert.deepEqual(await row('An'), { game_uid: null, game_uid_by: null });
+  });
+  it('unlinking takes back the ID the member typed - but never one a manager or the gate set', async () => {
+    await typed(A, 'An', '11111');
+    assert.equal(await gr.selfUnlink(G, A), true);
+    assert.deepEqual(await row('An'), { game_uid: null, game_uid_by: null });
+    await gr.setGameUid(G, 'Bình', '33333');
+    await gr.selfLink(G, A, 'Bình', { displayName: 'N' });
+    await gr.selfUnlink(G, A);
+    assert.equal((await row('Bình')).game_uid, '33333');
+  });
+  it('the link-stamp-unlink-repeat loop plants nothing: a second member linking the freed name finds no ID', async () => {
+    await typed(A, 'An', '11111');
+    await gr.selfUnlink(G, A);
+    await gr.selfLink(G, B, 'An', { displayName: 'N' });
+    assert.equal((await gr.getLink(G, B)).gameUid, null);
+  });
+  it('moving the self link to another name takes the ID back; relinking the same name keeps it', async () => {
+    await typed(A, 'An', '11111');
+    await gr.selfLink(G, A, 'An', { displayName: 'N' });
+    assert.equal((await row('An')).game_uid, '11111');
+    await gr.selfLink(G, A, 'Bình', { displayName: 'N' });
+    assert.deepEqual(await row('An'), { game_uid: null, game_uid_by: null });
+  });
+  it('an admin pairing that takes the character away (or moves the member) takes the typed ID back', async () => {
+    await typed(A, 'An', '11111');
+    await gr.setMappings(G, [{ discordId: B, gameName: 'An' }]); // B takes the name from A
+    assert.deepEqual(await row('An'), { game_uid: null, game_uid_by: null });
+    await typed(sid(3), 'Bình', '22222');
+    await gr.setMappings(G, [{ discordId: sid(3), gameName: 'Chi' }]); // this member is re-paired to another character
+    assert.deepEqual(await row('Bình'), { game_uid: null, game_uid_by: null });
+    await typed(sid(4), 'Bình', '33333');
+    await gr.removeMappings(G, [sid(4)]);
+    assert.equal((await row('Bình')).game_uid, null);
+  });
+  it('renameCharacter carries who typed the ID', async () => {
+    await save([m('Cũ', { daysInGuild: 40 }), m('An')], T2);
+    await save([m('Mới', { daysInGuild: 44 }), m('An')], T3);
+    const { left, fresh } = await gr.renameChoices(G, new Date('2026-10-20T00:00:00Z'));
+    const oldRow = left.find((c) => c.name === 'Cũ');
+    await gr.claimGameUid(G, 'Cũ', '41111', { characterId: oldRow.id, by: A });
+    assert.ok(!(await gr.renameCharacter(G, oldRow.id, fresh.find((c) => c.name === 'Mới').id)).error);
+    assert.deepEqual(await row('Mới'), { game_uid: '41111', game_uid_by: A });
+  });
+  it('the linked character id decides: a departed row and a live row with the same name key are not mixed up', async () => {
+    await save([m('Bình'), m('Chi')], T2); // An left
+    const old = await db.one("select id, name_key from game_characters where name = 'An'");
+    await db.q("insert into game_characters (guild_id, name_key, name, origin) values ($1, $2, 'An', 'typed')", [G, old.name_key]); // a live namesake
+    const mid = await memberStore.memberId(G, A, 'N');
+    await db.q("insert into character_links (character_id, member_id, guild_id, source) values ($1, $2, $3, 'self')", [old.id, mid, G]);
+    const link = await gr.getLink(G, A);
+    assert.equal(String(link.characterId), String(old.id));
+    await db.q('update game_characters set game_uid = $1 where id = $2', ['55555', old.id]);
+    assert.match((await gr.checkGameUid(G, '66666', { exceptName: 'An', exceptId: link.characterId })).error, /đã có một ID game khác/, 'judged on the linked row');
+    assert.deepEqual(await gr.checkGameUid(G, '55555', { exceptName: 'An', exceptId: link.characterId }), { uid: '55555' });
+    await db.q('update game_characters set game_uid = null where id = $1', [old.id]);
+    assert.equal((await gr.claimGameUid(G, 'An', '77777', { characterId: link.characterId, by: A })).status, 'set');
+    const rows = await db.q("select id, game_uid from game_characters where name = 'An' order by id");
+    assert.deepEqual(rows.map((r) => [String(r.id) === String(old.id), r.game_uid]), [[true, '77777'], [false, null]]);
+  });
+});
+
+describe('the in-game ID follows a person to their new name (the depart notice 🔀 menu)', () => {
+  const uidOf = async (name) => (await db.one('select game_uid from game_characters where guild_id = $1 and name = $2', [G, name])).game_uid;
+  it('a roster character that left gives its ID back, then the new name takes it', async () => {
+    await save([m('Bạch Phàm')], T1);
+    await gr.setMappings(G, [{ discordId: sid(1), gameName: 'Bạch Phàm' }]);
+    await gr.setGameUid(G, 'Bạch Phàm', '2007103503');
+    await save([m('Bạch Phàm TD')], T2); // the old name is gone, its row keeps the ID
+    const had = (await departure.linkedUids(G, [sid(1)])).get(sid(1));
+    assert.equal(had.uid, '2007103503');
+    await gr.setMappings(G, [{ discordId: sid(1), gameName: 'Bạch Phàm TD' }]);
+    assert.match((await gr.setGameUid(G, 'Bạch Phàm TD', had.uid)).error, /đã rời bang/, 'without the release the departed row still holds it');
+    assert.equal(await departure.releaseDepartedUid(G, had.characterId), true);
+    assert.deepEqual(await gr.setGameUid(G, 'Bạch Phàm TD', had.uid), { name: 'Bạch Phàm TD', uid: '2007103503' });
+    assert.equal(await uidOf('Bạch Phàm'), null);
+    assert.equal(await uidOf('Bạch Phàm TD'), '2007103503');
+  });
+  it('an ID is never taken from a character still in the guild, nor from one somebody is linked to', async () => {
+    await save([m('An'), m('Bình')], T1);
+    await gr.setMappings(G, [{ discordId: sid(1), gameName: 'An' }, { discordId: sid(2), gameName: 'Bình' }]);
+    await gr.setGameUid(G, 'An', '11111');
+    await gr.setGameUid(G, 'Bình', '22222');
+    const ids = await departure.linkedUids(G, [sid(1), sid(2), sid(3)]);
+    assert.deepEqual([...ids.keys()].sort(), [sid(1), sid(2)].sort(), 'people without an ID are left out');
+    assert.equal(await departure.releaseDepartedUid(G, ids.get(sid(1)).characterId), false, 'still in the guild');
+    await save([m('An')], T2); // Bình left, but member 2 is still linked to it
+    assert.equal(await departure.releaseDepartedUid(G, ids.get(sid(2)).characterId), false, 'gone, but still somebody\'s character');
+    assert.equal(await uidOf('Bình'), '22222');
+  });
+});
+

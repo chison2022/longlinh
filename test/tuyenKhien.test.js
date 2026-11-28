@@ -111,7 +111,7 @@ describe('linkService (pure)', () => {
   it('contextFor: groups among participants only; carriers among participants', () => {
     const rs = [
       { discordId: 'a', status: 'join' },
-      { discordId: 'b', status: 'reserve' },
+      { discordId: 'b', status: 'join' },
       { discordId: 'c', status: 'absent' },
     ];
     const ms = [{ discordId: 'a', links: ['b', 'c'], tuyenKhien: true }, { discordId: 'c', tuyenKhien: true, links: [] }];
@@ -296,10 +296,10 @@ describe('war:tk member panel', () => {
     for (const action of ['tk', 'tkpick', 'tkcarry', 'tkclear']) {
       stored = { ...stored, guildId: 'other-guild' };
       const log = await press(action, { values: [sid(2)], users: new Collection(), members: new Collection() });
-      assert.match(last(log).content, /không tồn tại/);
+      assert.match(last(log).content, /Không tìm thấy bang chiến này/);
       assert.deepEqual(members, [], `${action} wrote nothing`);
       warService.getEvent = async () => null;
-      assert.match(last(await press(action, { values: [] })).content, /không tồn tại/);
+      assert.match(last(await press(action, { values: [] })).content, /Không tìm thấy bang chiến này/);
       warService.getEvent = async () => stored;
     }
   });

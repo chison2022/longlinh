@@ -1,7 +1,7 @@
 // Guild events (ev:*): the modal form, the card, the manager view, the handlers (admin gate, capacity refusal, reminder targets),
 // the seats of eventService.setReply and the scheduler step. Discord access is stubbed; the DB parts run on an in-memory
 // PostgreSQL (test/pgdb.js).
-// Destructured imports are captured at require time, so the stubs on refresher / sheetSync / guildConfigService are installed FIRST.
+// Destructured imports are captured at require time, so the stubs on refresher / guildConfigService are installed FIRST.
 const { describe, it, before, beforeEach, afterEach, mock } = require('node:test');
 const assert = require('node:assert/strict');
 const { PermissionsBitField, PermissionFlagsBits, Collection, ModalSubmitFields, ComponentType } = require('discord.js');
@@ -11,7 +11,6 @@ const defaults = require('../config/defaults');
 
 const guildConfigService = require('../src/services/guildConfigService');
 const refresher = require('../src/bot/refresher');
-const sheetSync = require('../src/bot/sheetSync');
 const eventLog = require('../src/eventLog');
 const db = require('../src/db');
 const { setupDb, resetDb } = require('./pgdb');
@@ -22,14 +21,12 @@ guildConfigService.getConfigOrDefault = async (...a) => (configImpl ? configImpl
 guildConfigService.getConfig = async () => config;
 const refreshed = []; // scheduleEventRefresh calls
 const cardNow = []; // refreshEventCardNow calls
-const synced = [];
 refresher.scheduleEventRefresh = (...a) => refreshed.push(a);
 refresher.refreshEventCardNow = async (...a) => cardNow.push(a);
 let postImpl = async (client, channelId, event) => ({ ...event, channelId, messageId: 'msg-1' });
 const realPostEventCard = refresher.postEventCard; // (the handler tests below replace it)
 const postCalls = []; // postEventCard calls of the handler
 refresher.postEventCard = (...a) => (postCalls.push({ client: a[0], channelId: a[1], event: a[2], opts: a[3] }), postImpl(...a));
-sheetSync.scheduleSync = (...a) => synced.push(a);
 
 const eventService = require('../src/services/eventService');
 const realSetReply = eventService.setReply; // (the handler tests below replace it)
@@ -45,7 +42,7 @@ const { discordTs, formatLocalDateTime } = require('../src/utils/time');
 const events = require('../src/bot/interactions/events');
 const adminHandler = require('../src/bot/interactions/admin');
 const { eventsStep } = require('../src/jobs/scheduler');
-const feed = require('../src/services/sheets/feed');
+const feed = require('../src/services/reportFeed');
 
 const GUILD = '800000000000000001';
 const EID = oid(7);
@@ -187,32 +184,31 @@ describe('parseExtendDeadline (⏳ Gia hạn)', () => {
 
 describe('buildEventModal', () => {
   const fieldsOfModal = (modal) => Object.fromEntries(modal.toJSON().components.map((l) => [l.component.custom_id, l]));
-  it('create: five fields, the category is a string select inside the modal, optional ones not required', () => {
+  it('create: four fields (no time: the picker follows), the category is a string select inside the modal, optional ones not required', () => {
     const modal = buildEventModal();
     assert.equal(modal.toJSON().custom_id, 'ev:newModal');
     assertModal(modal);
     const f = fieldsOfModal(modal);
-    assert.deepEqual(Object.keys(f), ['title', 'category', 'description', 'time', 'people']);
+    assert.deepEqual(Object.keys(f), ['title', 'category', 'description', 'people']);
+    assert.match(f.title.description, /chọn ngày giờ bằng danh sách/);
     assert.equal(f.category.component.type, ComponentType.StringSelect);
     assert.equal(f.category.component.required, true);
     assert.deepEqual(f.category.component.options.map((o) => o.value), ['pvp', 'mind', 'music', 'video', 'social', 'pve', 'other']);
     assert.deepEqual(f.category.component.options.map((o) => o.label), ['⚔️ PvP / thi đấu', '♟️ Cờ / trí tuệ', '🎤 Văn nghệ / hát', '🎬 Quay video / sáng tạo', '🎉 Giao lưu / họp mặt', '🐉 Boss / phó bản', '📦 Khác']);
     assert.deepEqual(f.category.component.options.filter((o) => o.default).map((o) => o.value), ['other'], 'Khác is preselected');
     assert.equal(f.title.component.required, true);
-    assert.equal(f.time.component.required, true);
     for (const id of ['description', 'people']) assert.equal(f[id].component.required, false, id);
     assert.equal(f.description.component.style, 2, 'a paragraph');
     assert.equal(f.description.component.max_length, 4000);
     for (const l of Object.values(f)) assert.ok(l.label.length <= 45, l.label);
   });
-  it('edit: prefilled, the category preselected, end time and deadline ride in the time field, min-max in the people field', () => {
+  it('edit: prefilled, the category preselected, min-max in the people field (the times are prefilled in the picker)', () => {
     const f = fieldsOfModal(buildEventModal(makeEvent({ category: 'music', endAt: vn(2026, 10, 17, 22), capacity: 32, minParticipants: 15, deadlineAt: vn(2026, 10, 17, 18) })));
     assert.equal(f.title.component.value, 'Tiệc bang');
     assert.deepEqual(f.category.component.options.filter((o) => o.default).map((o) => o.value), ['music']);
-    assert.equal(f.time.component.value, '17/10 20:00 - 22:00 | hạn 17/10 18:00');
+    assert.equal(f.time, undefined);
     assert.equal(f.people.component.value, '15-32');
     const g = fieldsOfModal(buildEventModal(makeEvent({ deadlineAt: vn(2026, 10, 17, 20), capacity: 20 })));
-    assert.equal(g.time.component.value, '17/10 20:00', 'a deadline equal to the start stays out');
     assert.equal(g.people.component.value, '20', 'a lone maximum is just the number');
     assert.equal(fieldsOfModal(buildEventModal(makeEvent({ minParticipants: 15 }))).people.component.value, '15-');
     assert.equal(fieldsOfModal(buildEventModal(makeEvent())).people.component.value, undefined);
@@ -335,26 +331,27 @@ describe('buildEventsView (manager)', () => {
   const view = (opts) => assertV2Message(buildEventsView({ events: [e1, e2], counts, ...opts }));
   const idsOf = (v2) => v2.buttons.map((b) => b.custom_id).filter(Boolean);
 
-  it('lists the events (title linked, time, status, counts) with a select and ➕ Tạo sự kiện', () => {
+  it('lists the events (title linked, time, status, counts) with a select; no ➕ Tạo sự kiện (events come from posts)', () => {
     const v2 = view();
     assert.match(v2.text, /### 📅 Quản lý sự kiện/);
     assert.match(v2.text, new RegExp(`\\[Tiệc bang\\]\\(https://discord.com/channels/${GUILD}/chan/msg-1\\)`));
     assert.match(v2.text, /🟢 Đang mở · ✅ 12 · ❓ 3 · ❌ 5/);
     assert.match(v2.text, /🔒 Đã chốt · ✅ 4\/10 · ❓ 0 · ❌ 1/);
-    assert.ok(idsOf(v2).includes('ev:new'));
+    assert.ok(!idsOf(v2).includes('ev:new'));
     const select = v2.json[0].components.find((c) => c.type === 1 && c.components[0].type === 3).components[0];
     assert.equal(select.custom_id, 'ev:pick');
     assert.deepEqual(select.options.map((o) => o.value), [EID, oid(8)]);
     assert.ok(!idsOf(v2).some((id) => id.startsWith('ev:edit')), 'nothing selected: no per-event buttons');
   });
-  it('nothing open: a hint, no select', () => {
+  it('nothing open: a hint on how events are made now, no select, no button', () => {
     const v2 = assertV2Message(buildEventsView({ events: [] }));
     assert.match(v2.text, /Chưa có sự kiện nào đang mở/);
-    assert.deepEqual(idsOf(v2), ['ev:new']);
+    assert.match(v2.text, /-# Sự kiện mới: quản lý đăng bài ở kênh đăng bài sự kiện/);
+    assert.deepEqual(idsOf(v2), []);
   });
   it('a selected open event: ✏️ 🔒 ❌ 📣 📋 and a link button', () => {
     const v2 = view({ selectedId: EID });
-    assert.deepEqual(idsOf(v2), ['ev:new', `ev:edit:${EID}`, `ev:lock:${EID}`, `ev:cancel:${EID}`, `ev:remind:${EID}`, `ev:ls:${EID}`, `ev:doc:${EID}`, `ev:maybe:${EID}`]);
+    assert.deepEqual(idsOf(v2), [`ev:edit:${EID}`, `ev:lock:${EID}`, `ev:cancel:${EID}`, `ev:remind:${EID}`, `ev:ls:${EID}`, `ev:doc:${EID}`, `ev:maybe:${EID}`]);
     const labels = v2.json[0].components.flatMap((c) => (c.type === 1 ? c.components.map((b) => b.label) : []));
     assert.ok(labels.includes('🔒 Chốt') && labels.includes('🔗 Link bài') && labels.includes('❌ Huỷ sự kiện') && labels.includes('📣 Nhắc'));
     const link = v2.json[0].components.flatMap((c) => (c.type === 1 ? c.components : [])).find((b) => b.label === '🔗 Link bài');
@@ -369,10 +366,10 @@ describe('buildEventsView (manager)', () => {
   });
   it('confirm steps replace the buttons: cancel and remind (with the number of people)', () => {
     const cancel = view({ selectedId: EID, confirm: 'cancel' });
-    assert.deepEqual(idsOf(cancel).slice(1), [`ev:cancelok:${EID}`, `ev:sel:${EID}`]);
+    assert.deepEqual(idsOf(cancel), [`ev:cancelok:${EID}`, `ev:sel:${EID}`]);
     assert.match(cancel.text, /Huỷ sự kiện \*\*Tiệc bang\*\*\?/);
     const remind = view({ selectedId: EID, confirm: 'remind' });
-    assert.deepEqual(idsOf(remind).slice(1), [`ev:remindok:${EID}`, `ev:sel:${EID}`]);
+    assert.deepEqual(idsOf(remind), [`ev:remindok:${EID}`, `ev:sel:${EID}`]);
     assert.match(remind.text, /Nhắc \*\*15\*\* người \(✅ 12 · ❓ 3\)/);
   });
   it('25 events: the select holds them all, the text lists only the first ten', () => {
@@ -390,7 +387,7 @@ describe('war dashboard: no 🎉 Sự kiện button any more', () => {
   it('the last row is ⚙️ Cài đặt, ⚙️ Ngưỡng (the retired ⚖️ / 🎲 stay off even when an old config says on); nothing on the dashboard opens the events', () => {
     const v2 = assertV2Message(buildPanel({ config: { features: { violations: true, draw: true } } }));
     const row = v2.json[0].components.filter((c) => c.type === 1).pop();
-    assert.deepEqual(row.components.map((b) => [b.custom_id, b.label]), [['adm:settings', '⚙️ Cài đặt'], ['adm:offcfg', '⚙️ Ngưỡng']]);
+    assert.deepEqual(row.components.map((b) => [b.custom_id, b.label]), [['adm:settings', '⚙️ Cài đặt'], ['adm:offcfg', '🎚️ Ngưỡng']]);
     assert.ok(!v2.buttons.some((b) => b.custom_id === 'adm:events' || /🎉/.test(b.label)));
   });
 });
@@ -465,7 +462,6 @@ beforeEach(() => {
   refreshed.length = 0;
   postCalls.length = 0;
   cardNow.length = 0;
-  synced.length = 0;
   sink = [];
   eventLog.setSink((l) => sink.push(l));
   mock.method(console, 'error', () => {});
@@ -517,20 +513,18 @@ describe('ev:rp (a member answers)', () => {
     assert.equal(refreshed.length, 1);
     assert.equal(refreshed[0][1], ev._id, 'the card refresh is debounced (no delay argument)');
     assert.equal(refreshed[0][2], undefined);
-    assert.equal(synced.length, 1);
     assert.deepEqual(lines().map((l) => [l.ev, l.status, l.result, l.eid]), [['reply', 'yes', 'ok', EID]]);
   });
   it('❓ and ❌ have their own labels', async () => {
     assert.match(lastEdit(await answer('maybe')), /\*\*Có thể\*\*/);
     assert.match(lastEdit(await answer('no')), /\*\*Không\*\*/);
   });
-  it('a full ✅ is refused with "Đã đủ N người" and the member may pick ❓; the card is redrawn, nothing is synced', async () => {
+  it('a full ✅ is refused with "Đã đủ N người" and the member may pick ❓; the card is redrawn', async () => {
     ev = makeEvent({ capacity: 20 });
     eventService.setReply = async () => ({ ok: false, reason: 'full' });
     const log = await answer('yes');
     assert.match(lastEdit(log), /^⚠️ Đã đủ 20 người tham gia\. Bạn vẫn có thể chọn ❓ Có thể\.$/);
     assert.equal(refreshed.length, 1);
-    assert.equal(synced.length, 0);
     assert.deepEqual(lines().map((l) => [l.result, l.status]), [['full', 'yes']]);
   });
   it('after the deadline / lock the answer is refused as closed', async () => {
@@ -651,7 +645,7 @@ describe('manager actions', () => {
     };
     const labelsOf = (payload) => assertV2Message(payload).buttons.map((b) => b.label);
 
-    it('the form shows a PREVIEW only: nothing is created, posted, synced or logged as created', async () => {
+    it('the form shows a PREVIEW only: nothing is created, posted or logged as created', async () => {
       const r = await submit(form());
       assert.deepEqual(r.log.map((l) => l[0]), ['deferReply', 'editReply'], 'not from a message: a fresh ephemeral reply');
       const out = lastEdit(r.log);
@@ -664,7 +658,6 @@ describe('manager actions', () => {
       assert.match(v2.text, /❓ Có thể: \*\*bật\*\*/);
       assert.ok(!calls.some((c) => c[0] === 'createEvent'));
       assert.deepEqual(sent, []);
-      assert.equal(synced.length, 0);
       assert.deepEqual(lines(), []);
       const ids = v2.buttons.map((b) => b.custom_id);
       assert.ok(ids.some((id) => id.startsWith('ev:drtag:')) && ids.some((id) => id.startsWith('ev:drmaybe:')) && ids.some((id) => id.startsWith('ev:drpost:')) && ids.some((id) => id.startsWith('ev:drcancel:')));
@@ -714,7 +707,6 @@ describe('manager actions', () => {
       assertV2Message(out);
       assert.match(JSON.stringify(out), /Đã tạo \*\*Giải Solo 1-1\*\* và đăng ở https:\/\/discord\.com\/channels\/\d+\/announce\/msg-1/);
       assert.match(JSON.stringify(out), new RegExp(`ev:edit:${oid(50)}`), 'the new event is selected');
-      assert.equal(synced.length, 1);
       assert.equal(postCalls.length, 1);
       assert.deepEqual(postCalls[0].opts, { tagRoleId: null });
       const line = lines()[0];
@@ -733,7 +725,7 @@ describe('manager actions', () => {
       await Promise.all([click('drpost', id), click('drpost', id)]);
       assert.equal(calls.filter((c) => c[0] === 'createEvent').length, 1);
       const again = await click('drpost', id);
-      assert.match(JSON.stringify(lastEdit(again.log)), /Bản nháp đã hết hạn, bấm ➕ Tạo sự kiện lại\./);
+      assert.match(JSON.stringify(lastEdit(again.log)), /Bản xem trước đã hết hạn\. Bấm lại nút để làm lại\./);
       assert.equal(calls.filter((c) => c[0] === 'createEvent').length, 1);
     });
     it('Huỷ drops the draft and posts nothing', async () => {
@@ -741,7 +733,7 @@ describe('manager actions', () => {
       const r = await click('drcancel', id);
       assert.match(JSON.stringify(lastEdit(r.log)), /Đã huỷ bản nháp/);
       const late = await click('drpost', id);
-      assert.match(JSON.stringify(lastEdit(late.log)), /Bản nháp đã hết hạn/);
+      assert.match(JSON.stringify(lastEdit(late.log)), /Bản xem trước đã hết hạn/);
       assert.ok(!calls.some((c) => c[0] === 'createEvent'));
     });
     it('a draft expires after 15 minutes; an unknown id (a restart) says the same; the toggles on it too', async () => {
@@ -754,19 +746,19 @@ describe('manager actions', () => {
         mock.timers.tick(16 * 60 * 1000); // (the click above kept it alive 15 more minutes: 16 without any click is too long)
         for (const action of ['drtag', 'drmaybe', 'drpost']) {
           const r = await click(action, id);
-          assert.match(JSON.stringify(lastEdit(r.log)), /Bản nháp đã hết hạn, bấm ➕ Tạo sự kiện lại\./, action);
+          assert.match(JSON.stringify(lastEdit(r.log)), /Bản xem trước đã hết hạn\. Bấm lại nút để làm lại\./, action);
         }
         assert.ok(!calls.some((c) => c[0] === 'createEvent'));
       } finally {
         mock.timers.reset();
       }
       const gone = await click('drpost', 'deadbeef');
-      assert.match(JSON.stringify(lastEdit(gone.log)), /Bản nháp đã hết hạn/);
+      assert.match(JSON.stringify(lastEdit(gone.log)), /Bản xem trước đã hết hạn/);
     });
     it('a draft belongs to the admin who made it', async () => {
       const id = draftOf(await submit(form()));
       const other = await click('drpost', id, { user: { id: sid(902), username: 'o' } });
-      assert.match(JSON.stringify(lastEdit(other.log)), /Bản nháp đã hết hạn/);
+      assert.match(JSON.stringify(lastEdit(other.log)), /Bản xem trước đã hết hạn/);
       assert.ok(!calls.some((c) => c[0] === 'createEvent'));
       const mine = await click('drpost', id);
       assert.match(JSON.stringify(lastEdit(mine.log)), /Đã tạo/);
@@ -783,7 +775,7 @@ describe('manager actions', () => {
     });
     it('a past start / a deadline after the start / bad people / min above max creates nothing and says why', async () => {
       for (const [values, text] of [
-        [{ time: '12/10 20:00', people: '' }, /Thời gian bắt đầu phải ở tương lai|không hợp lệ/],
+        [{ time: '12/10/2026 20:00', people: '' }, /Thời gian bắt đầu phải ở tương lai|không hợp lệ/],
         [{ time: `${inDays(3)} | hạn ${inDays(4)}` }, /trước hoặc bằng giờ bắt đầu/],
         [{ people: 'nhiều' }, /Số người/],
         [{ people: '20-10' }, /không được lớn hơn/],
@@ -842,7 +834,6 @@ ${'Dòng luật dài. '.repeat(280)}`.slice(0, 4000);
       assert.equal(upd[1].capacity, 30);
       assert.deepEqual(upd[2], { startChanged: false });
       assert.deepEqual(refreshed.map((a) => a[2]), [0]);
-      assert.equal(synced.length, 1);
       assert.match(JSON.stringify(lastEdit(r.log)), /Đã sửa \*\*Tiệc to\*\*/);
       const line = lines()[0];
       assert.deepEqual([line.ev, line.result, line.changed], ['edit', 'saved', ['title', 'capacity']]);
@@ -879,12 +870,11 @@ ${'Dòng luật dài. '.repeat(280)}`.slice(0, 4000);
       await events.handle(r.i, ['ev', 'lock', EID]);
       return r;
     };
-    it('open -> locked: card redrawn, sheet synced, event.lock logged', async () => {
+    it('open -> locked: card redrawn, event.lock logged', async () => {
       const r = await click();
       assert.ok(calls.some((c) => c[0] === 'lockEvent'));
       assert.match(JSON.stringify(lastEdit(r.log)), /Đã chốt \*\*Tiệc bang\*\*/);
       assert.deepEqual(refreshed.map((a) => a[2]), [0]);
-      assert.equal(synced.length, 1);
       assert.deepEqual(lines().map((l) => [l.ev, l.result, l.by]), [['lock', 'locked', 'manual']]);
     });
     it('locked -> open keeps a deadline still ahead, else falls back to the start (never an instant re-lock)', async () => {
@@ -931,7 +921,6 @@ ${'Dòng luật dài. '.repeat(280)}`.slice(0, 4000);
       assert.match(sent[0].content, /^❌ Sự kiện \*\*Tiệc .*\*\* đã huỷ\.$/);
       assert.ok(!sent[0].content.includes('<@123>'), 'the title cannot ping');
       assert.deepEqual(sent[0].allowedMentions, { parse: [] });
-      assert.equal(synced.length, 1);
       const line = lines()[0];
       assert.deepEqual([line.ev, line.yes, line.maybe, line.no, line.notice], ['cancel', 12, 3, 5, 'sent']);
     });
@@ -1116,7 +1105,6 @@ describe('scheduler: events step', () => {
     await eventsStep(client, NOW);
     assert.deepEqual(refreshed.map((a) => [a[1], a[2]]), [[EID, 0]]);
     assert.deepEqual(lines().map((l) => [l.ev, l.result, l.by, l.eid]), [['lock', 'locked', 'auto', EID]]);
-    assert.equal(synced.length, 1);
   });
   it('reminds once: claims first, pings ✅ + ❓ only with exactly those users allowed, logs pinged', async () => {
     due.reminders = [makeEvent()];
@@ -1686,7 +1674,6 @@ describe('shortfall notice buttons (admin channel)', () => {
     const v2 = assertV2Message(lastEdit(r.log));
     assert.match(v2.text, new RegExp(`❌ Đã huỷ sự kiện · <@${ADMIN}> quyết định <t:\\d+:R>`));
     assert.deepEqual(v2.buttons, [], 'the buttons are gone');
-    assert.equal(synced.length, 1);
     assert.deepEqual(lines().map((l) => [l.ev, l.via, l.decision, l.result]).filter((x) => x[0] !== undefined), [['cancel', 'min_notice', undefined, undefined], ['min_decision', undefined, 'cancel', 'ok']]);
   });
   it('❌ with a failing public notice still cancels and says it', async () => {
@@ -1728,7 +1715,6 @@ describe('shortfall notice buttons (admin channel)', () => {
       assert.deepEqual(calls.find((c) => c[0] === 'extendEvent'), ['extendEvent', EID, vn(2026, 10, 15, 20)]);
       assert.deepEqual(r.log.map((l) => l[0]), ['deferUpdate', 'editReply']);
       assert.equal(cardNow.length, 1);
-      assert.equal(synced.length, 1);
       const v2 = assertV2Message(lastEdit(r.log));
       assert.ok(v2.text.includes(`⏳ Đã gia hạn tới ${discordTs(vn(2026, 10, 15, 20), 'f')} · <@${ADMIN}>`));
       assert.deepEqual(v2.buttons, []);
@@ -1929,7 +1915,7 @@ describe('the persistent panel buttons (ev:pnew / ev:pmanage)', () => {
     assert.deepEqual(r.log.map((l) => l[0]), ['deferReply', 'editReply']);
     const v2 = assertV2Message(lastEdit(r.log));
     assert.match(v2.text, /Quản lý sự kiện/);
-    assert.ok(v2.buttons.some((b) => b.custom_id === 'ev:new'));
+    assert.ok(!v2.buttons.some((b) => b.custom_id === 'ev:new'), 'events come from posts now');
     assert.ok(lines().some((l) => l.ev === 'manage_open' && l.src === 'panel'));
     const no = memberIx();
     await events.handle(no.i, ['ev', 'pmanage']);

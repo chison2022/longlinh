@@ -78,7 +78,7 @@ async function noticeGuild(client, guildId, { guild = null, config = null } = {}
     });
     let result = { off: [] };
     if (offMembers.length) {
-      const infos = [...members.values()].map((m) => ({ id: m.id, name: m.displayName || (m.user && (m.user.globalName || m.user.username)) || '', bot: Boolean(m.user && m.user.bot) }));
+      const infos = [...members.values()].map((m) => ({ id: m.id, name: m.displayName || (m.user && (m.user.globalName || m.user.username)) || '', bot: Boolean(m.user && m.user.bot), roleIds: m.roles && m.roles.cache ? [...m.roles.cache.keys()] : undefined }));
       const found = await gameRoster.matchGuild(guildId, infos, roster);
       const links = new Map(((found && found.match.matched) || []).map((x) => [x.game, x.discordId]));
       result = classify({ members: roster.members, links, days });
@@ -123,4 +123,4 @@ function resetWarned() {
   leftGuilds.clear();
 }
 
-module.exports = { noticeGuild, noticeDue, classify, thresholdOf, resetWarned, DEFAULT_DAYS };
+module.exports = { noticeGuild, noticeDue, classify, thresholdOf, resetWarned };

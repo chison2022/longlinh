@@ -2,7 +2,7 @@
 // bot/refresher.js. customIds (the `ev` prefix, manager gate in ../interactions/events): ev:pnew (opens the create form) | ev:pmanage (the ephemeral
 // 📅 manager view). Pure: no Discord client, no DB.
 const { ActionRowBuilder, ButtonBuilder, ButtonStyle, ContainerBuilder } = require('discord.js');
-const { discordTs } = require('../../utils/time');
+const { discordTs, dayNameOf } = require('../../utils/time');
 const { truncate, textDisplay, v2Payload } = require('./common');
 const eventService = require('../../services/eventService');
 const { esc } = require('./eventCard');
@@ -19,7 +19,7 @@ function panelLine(event, counts) {
   const title = truncate(esc(event.title), 60);
   const cap = event.capacity ? `/${event.capacity}` : '';
   const short = eventService.shortfallOf(event, c) ? ` · ⚠️ cần ${event.minParticipants}` : '';
-  return `${eventService.categoryOf(event).emoji} ${link ? `[${title}](${link})` : title} · ${discordTs(new Date(event.startAt), 'f')} · ${eventService.STATUS_LABELS[event.status] || event.status} · ✅ ${c.yes}${cap}${short}`;
+  return `${eventService.categoryOf(event).emoji} ${link ? `[${title}](${link})` : title} · ${event.startAt ? `${dayNameOf(event.startAt)} ${discordTs(new Date(event.startAt), 'd')} ${discordTs(new Date(event.startAt), 't')}` : 'chưa có giờ'} · ${eventService.STATUS_LABELS[event.status] || event.status} · ✅ ${c.yes}${cap}${short}`;
 }
 
 // `events` = open / locked events (soonest first), `counts` = Map eventId -> { yes, maybe, no }. For channel.send (v2Create) or an edit.
@@ -33,9 +33,9 @@ function buildEventPanel({ events = [], counts = new Map() } = {}) {
   const container = new ContainerBuilder()
     .setAccentColor(EVENT_PANEL_COLOR)
     .addTextDisplayComponents(textDisplay(lines.join('\n')))
-    .addActionRowComponents(new ActionRowBuilder().addComponents(button('ev:pnew', '➕ Tạo sự kiện', ButtonStyle.Primary), button('ev:pmanage', '📋 Quản lý…')))
-    .addTextDisplayComponents(textDisplay('-# Chỉ quản lý dùng được các nút này.'));
+    .addActionRowComponents(new ActionRowBuilder().addComponents(button('ev:pmanage', '📋 Quản lý…')))
+    .addTextDisplayComponents(textDisplay('-# Sự kiện mới: quản lý đăng bài ở kênh đăng bài sự kiện, bot tự mở báo danh ngay dưới bài. Chỉ quản lý dùng được nút này.'));
   return v2Payload([container]);
 }
 
-module.exports = { EVENT_PANEL_COLOR, MAX_LISTED, panelLine, buildEventPanel };
+module.exports = { EVENT_PANEL_COLOR, MAX_LISTED, buildEventPanel };

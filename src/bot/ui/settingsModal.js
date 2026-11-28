@@ -29,11 +29,11 @@ function buildSettingsModal(config, styles) {
       }),
       textField('groupCount', `Số nhóm (mỗi nhóm ${defaults.partiesPerGroup} PT × ${defaults.partySize})`, { value: v.groupCount, maxLength: 1, description: '1-4 nhóm' }),
       textField('war', 'Lịch đánh (vd: T7 20:00)', { value: v.war, maxLength: 20, description: 'CN, T2 … T7 + giờ (giờ Việt Nam)' }),
-      textField('open', 'Tự mở đăng ký (vd: T2 00:00)', {
+      textField('open', 'Tự mở đăng ký (vd: T2 12:00 +tag)', {
         value: v.open,
         required: false,
         maxLength: 20,
-        description: 'Để trống = tắt tự động tạo bang chiến',
+        description: 'Thêm +tag = bot tag role thành viên khi mở báo danh. Để trống = tắt tự động tạo bang chiến',
       }),
       textField('timing', 'Hạn chốt / nhắc (giờ, vd: 2/3)', {
         value: v.timing,
@@ -81,16 +81,6 @@ function buildPublishModal(event) {
     );
 }
 
-// The spreadsheet the bot feeds with the registrations: a link or just its id.
-function buildSheetModal(config) {
-  return new ModalBuilder()
-    .setCustomId('adm:sheetModal')
-    .setTitle('Google Sheet của bang')
-    .addLabelComponents(
-      textField('sheetId', 'Link hoặc ID Google Sheet', { value: config.sheetId, required: false, maxLength: 300, description: 'Bot ghi các tab ThanhVien, BangChien_TuanNay, BangChien_LichSu, SuKien. Để trống = tắt.' })
-    );
-}
-
 // The "Loại sự kiện" select of the event form (a string select inside a modal, read back with fields.getStringSelectValues('category')).
 function categorySelect(current) {
   const select = new StringSelectMenuBuilder()
@@ -103,27 +93,19 @@ function categorySelect(current) {
   return new LabelBuilder().setLabel('Loại sự kiện').setStringSelectMenuComponent(select);
 }
 
-// "dd/mm HH:mm[ - HH:mm] | hạn dd/mm HH:mm" as the form shows it (the deadline part only when it differs from the start).
-function timeValue(event) {
-  const start = `${formatLocalDateTime(new Date(event.startAt))}${event.endAt ? ` - ${formatLocalDateTime(new Date(event.endAt)).split(' ')[1]}` : ''}`;
-  const sameAsStart = new Date(event.deadlineAt).getTime() === new Date(event.startAt).getTime();
-  return sameAsStart ? start : `${start} | hạn ${formatLocalDateTime(new Date(event.deadlineAt))}`;
-}
-
 // "15-32" · "15-" · "20" (max only) · '' (see eventService.parsePeopleField)
 const peopleValue = (event) => (event.minParticipants ? `${event.minParticipants}-${event.capacity || ''}` : event.capacity ? String(event.capacity) : '');
 
-// The create / edit form of a guild event (ev:newModal / ev:editModal:<eid>), five fields: name, category (select), description / rules,
-// time (with an optional end time and deadline), people (min-max). `event` = the stored event to prefill, or null.
+// The create / edit form of a guild event (ev:newModal / ev:editModal:<eid>), four fields: name, category (select), description / rules,
+// people (min-max). The time is NOT typed: the next step is the date / time picker (see ./eventPicker). `event` = the stored event to prefill, or null.
 function buildEventModal(event = null) {
   return new ModalBuilder()
     .setCustomId(event ? `ev:editModal:${event._id}` : 'ev:newModal')
     .setTitle(event ? 'Sửa sự kiện' : 'Tạo sự kiện')
     .addLabelComponents(
-      textField('title', 'Tên sự kiện', { value: event && event.title, maxLength: 100 }),
+      textField('title', 'Tên sự kiện', { value: event && event.title, maxLength: 100, description: 'Bước tiếp theo: chọn ngày giờ bằng danh sách.' }),
       categorySelect(event ? eventService.categoryOf(event).key : defaults.eventCategoryDefault),
       textField('description', 'Mô tả / thể lệ (không bắt buộc)', { style: TextInputStyle.Paragraph, value: event && event.description, required: false, maxLength: eventService.DESCRIPTION_MAX, description: 'Xuống dòng và **in đậm** dùng được. Không tag được ai.' }),
-      textField('time', 'Thời gian (giờ Việt Nam)', { value: event ? timeValue(event) : undefined, maxLength: 60, placeholder: '16/10 20:00 - 22:00 | hạn 14/10 22:00', description: 'dd/mm HH:mm[ - HH:mm] | hạn dd/mm HH:mm. Bỏ phần hạn = đến giờ bắt đầu' }),
       textField('people', 'Số người: tối thiểu-tối đa', { value: event ? peopleValue(event) : undefined, required: false, maxLength: 12, placeholder: '15-32', description: '15-32 · 15- (chỉ tối thiểu) · -20 hoặc 20 (chỉ tối đa) · trống = không giới hạn' })
     );
 }
@@ -138,7 +120,7 @@ function buildExtendModal(event) {
     );
 }
 
-// The "⚙️ Ngưỡng" form (adm:offcfgModal): after each game roster import the managers are told who has been offline this many days or more;
+// The "🎚️ Ngưỡng" form (adm:offcfgModal): after each game roster import the managers are told who has been offline this many days or more;
 // the second field is the wanted number of official members (the dashboard says to recruit below it).
 function buildOffWarnModal(config) {
   const current = config && Number.isInteger(config.offWarnDays) ? config.offWarnDays : 5;
@@ -164,19 +146,14 @@ function buildGameAddModal(classes) {
     );
 }
 
-// 📄 Google Doc of the events (setup:evdocModal): the link of a Doc the managers shared (Editor) with the bot; empty = disconnect.
-function buildEventDocModal(config, botEmail) {
+// 🆔 ID game (adm:gameuidModal): a manager sets the in-game ID of a character; empty ID = remove it.
+function buildGameUidModal() {
   return new ModalBuilder()
-    .setCustomId('setup:evdocModal')
-    .setTitle('Google Doc sự kiện')
+    .setCustomId('adm:gameuidModal')
+    .setTitle('ID game của nhân vật')
     .addLabelComponents(
-      textField('link', 'Link Google Doc (để trống = ngắt)', {
-        value: config.eventDocId ? `https://docs.google.com/document/d/${config.eventDocId}/edit` : undefined,
-        required: false,
-        maxLength: 300,
-        placeholder: 'https://docs.google.com/document/d/…/edit',
-        description: `Tạo 1 Google Doc trống, chia sẻ quyền Người chỉnh sửa cho ${botEmail || 'email của bot'}. Bot sẽ GHI ĐÈ toàn bộ Doc.`.slice(0, 100),
-      })
+      textField('name', 'Tên nhân vật', { maxLength: 32, description: 'Nhân vật đang trong danh sách game.' }),
+      textField('uid', 'ID game (để trống = xoá)', { required: false, maxLength: 20, description: 'Chỉ chữ số, 5 đến 20 số.' })
     );
 }
 
@@ -190,4 +167,4 @@ function formSelect(id, label, options, current, placeholder) {
   return new LabelBuilder().setLabel(label).setStringSelectMenuComponent(select);
 }
 
-module.exports = { buildOffWarnModal, buildEventModal, buildExtendModal, buildPublishModal, buildSheetModal, buildSettingsModal, buildCreateModal, buildGameUploadModal, buildGameAddModal, buildEventDocModal };
+module.exports = { buildOffWarnModal, buildEventModal, buildExtendModal, buildPublishModal, buildSettingsModal, buildCreateModal, buildGameUploadModal, buildGameAddModal, buildGameUidModal };

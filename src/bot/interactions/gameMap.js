@@ -10,7 +10,6 @@ const { getConfigOrDefault } = require('../../services/guildConfigService');
 const { ensureMembers, MEMBERS_WARNING } = require('../memberCache');
 const { buildMapView } = require('../ui/gameMap');
 const { schedulePanelRefresh } = require('../refresher');
-const { scheduleSync } = require('../sheetSync');
 const { truncate } = require('../ui/common');
 const { escapeMarkdown } = require('discord.js');
 const { logEvent, ixCtx } = require('../../eventLog');
@@ -30,7 +29,7 @@ async function collect(interaction) {
   const { complete } = await ensureMembers(interaction.guild);
   const [config, mappings] = await Promise.all([getConfigOrDefault(interaction.guildId), gameRoster.loadMappings(interaction.guildId)]);
   // "Kẻ lạ mặt" holders are not offered for pairing (an existing pair of theirs still shows)
-  const infos = [...interaction.guild.members.cache.values()].map(memberInfo).filter((m) => !isStranger(m, config) || mappings.has(m.id)).map((m) => ({ id: m.id, name: m.name, username: m.username, bot: m.bot }));
+  const infos = [...interaction.guild.members.cache.values()].map(memberInfo).filter((m) => !isStranger(m, config) || mappings.has(m.id)).map((m) => ({ id: m.id, name: m.name, username: m.username, bot: m.bot, roleIds: m.roleIds }));
   const found = await gameRoster.matchGuild(interaction.guildId, infos, roster);
   return { ...found, infos, complete };
 }
@@ -95,7 +94,6 @@ async function save(interaction, wanted, ver) {
       if (err.code !== 'GAME_NAME_TAKEN') throw err;
       taken = true; // another admin paired the same game name a moment ago (unique index): some pairs may be saved, the view shows the truth
     }
-    scheduleSync(interaction.client, interaction.guildId); // game names in the sheet
     schedulePanelRefresh(interaction.client, interaction.guildId); // the lineup names / dashboard numbers follow the pairs
   }
   logEvent('roster', 'gmap_save', { ...ixCtx(interaction), pairs: ok.length, skipped, taken });
@@ -113,7 +111,6 @@ async function remove(interaction, ids) {
   const removed = await gameRoster.removeMappings(interaction.guildId, ids);
   logEvent('roster', 'gmap_remove', { ...ixCtx(interaction), asked: ids.length, removed });
   if (removed) {
-    scheduleSync(interaction.client, interaction.guildId); // the game names of the sheet
     schedulePanelRefresh(interaction.client, interaction.guildId);
   }
   return render(interaction, { note: removed ? `✅ Đã gỡ ghép ${removed} cặp.` : 'Không có cặp nào để gỡ (đã gỡ trước đó).', totals: true });

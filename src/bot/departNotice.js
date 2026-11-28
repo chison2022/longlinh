@@ -7,8 +7,10 @@ const departure = require('../services/departureService');
 const { getConfigOrDefault, isOn } = require('../services/guildConfigService');
 const warService = require('../services/warService');
 const { listRegistrations } = require('../services/registrationService');
+const { dropFromActiveWars } = require('./leaverRegs');
 const { ensureMembers } = require('./memberCache');
-const { buildDepartNotice, noticeParts } = require('./ui/departNotice');
+const { memberInfo } = require('../services/rosterService');
+const { buildDepartNotice, noticeParts, MAX_MERGE } = require('./ui/departNotice');
 const { v2Create } = require('./ui/common');
 const { logEvent } = require('../eventLog');
 
@@ -31,6 +33,43 @@ async function stillJoined(guildId, departed) {
   } catch (err) {
     console.warn(`[departNotice] guild ${guildId}: registrations unavailable:`, err.message);
     return { war: null, ids: [] };
+  }
+}
+
+// The departed people are taken out of the open / locked wars right away (the user's choice, 2026-11-19: someone who left the guild
+// in game is never in a war list). Only `gone`: the "probably only another name" people keep their registration. -> the Discord ids
+// removed (each once). A failed write only leaves them in: the "still registered" section then lists them with its button.
+async function dropDeparted(client, guildId, gone) {
+  const ids = new Set(gone.map((d) => d.discordId));
+  if (!ids.size) return [];
+  try {
+    const wars = await dropFromActiveWars(client, guildId, (regs) => regs.map((r) => r.discordId).filter((id) => ids.has(id)), 'left_game');
+    return [...new Set(wars.flatMap((w) => w.removed))];
+  } catch (err) {
+    console.warn(`[departNotice] guild ${guildId}: registrations not removed:`, err.message);
+    return [];
+  }
+}
+
+// The "probably only another name" hints of an import (departure.mergeHints), with the names the automatic match gives to somebody
+// counted as held. A failed read gives no hints at all: everybody is then listed as departed, like before, and the notice still goes out.
+// A rename the names do not show (a wholly new name) is found from the numbers of the previous roster (departure.renameHints): those
+// people keep their registration as well, until a manager confirms the pair.
+async function mergeHintsFor(guildId, departed, roster, linked, members) {
+  try {
+    const found = await gameRoster.matchGuild(guildId, [...members.values()].map(memberInfo), roster);
+    const autoHeld = departure.autoHeldOf(found && found.match);
+    const hints = departure.mergeHints(departed, roster.members, linked, autoHeld);
+    const prev = await gameRoster.previous(guildId);
+    const taken = new Set([...hints.values()].map((h) => h.name));
+    const rest = departed.filter((d) => !hints.has(d.discordId));
+    // the rows of `prev` carry today's numbers (only a departed character keeps its old ones): the days come from the import dates
+    const elapsedDays = prev && prev.importedAt && roster.importedAt ? (new Date(roster.importedAt) - new Date(prev.importedAt)) / 86400000 : null;
+    for (const [id, h] of departure.renameHints(rest, roster.members, prev && prev.members, linked, autoHeld, { elapsedDays })) if (!taken.has(h.name)) hints.set(id, h);
+    return hints;
+  } catch (err) {
+    console.warn(`[departNotice] guild ${guildId}: no merge hints:`, err.message);
+    return new Map();
   }
 }
 
@@ -81,12 +120,18 @@ async function noticeGuild(client, guildId, { guild = null, config = null } = {}
     }
     const channel = await client.channels.fetch(cfg.adminChannelId);
     const at = new Date();
-    const { war, ids: joined } = await stillJoined(guildId, departed);
-    await channel.send(v2Create(buildDepartNotice({ rosterId, importedAt: roster.importedAt, departed, joined, warTitle: war ? war.title : '' })));
+    // somebody whose name is gone while a roster name nobody holds is nearly the same most likely only has another name: listed apart,
+    // and kept away from the unlink / unregister buttons
+    const hints = await mergeHintsFor(guildId, departed, roster, linked, members);
+    const gone = departed.filter((d) => !hints.has(d.discordId));
+    const maybe = departed.filter((d) => hints.has(d.discordId)).map((d) => ({ id: d.discordId, ...hints.get(d.discordId) }));
+    const removed = await dropDeparted(client, guildId, gone);
+    const { war, ids: joined } = await stillJoined(guildId, gone);
+    await channel.send(v2Create(buildDepartNotice({ rosterId, importedAt: roster.importedAt, departed: gone, joined, warTitle: war ? war.title : '', maybe, removed })));
     // the unlink button may touch only the people the lines really showed
-    const shown = noticeParts(departed, roster.importedAt).lines.length;
-    await departure.saveNoticeIds(guildId, roster._id, departed.slice(0, shown).map((d) => d.discordId), { more: departed.length - shown, at, joined, warId: war ? war._id : null });
-    logEvent('roster', 'depart_notice', { guild: guildId, rosterId, count, joined: joined.length, posted: true });
+    const shown = noticeParts(gone, roster.importedAt, maybe, joined, war ? war.title : '', removed).lines.length;
+    await departure.saveNoticeIds(guildId, roster._id, gone.slice(0, shown).map((d) => d.discordId), { more: gone.length - shown, at, joined, warId: war ? war._id : null, merge: maybe.slice(0, MAX_MERGE) }); // like the lines: only the pairs really shown
+    logEvent('roster', 'depart_notice', { guild: guildId, rosterId, count, joined: joined.length, removed: removed.length, maybe: maybe.length, posted: true });
     return { posted: true, count };
   } catch (err) {
     // after the claim a failed post is not retried (no repeated notices); the 🎮 view still shows the same list

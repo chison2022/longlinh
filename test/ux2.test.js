@@ -167,7 +167,7 @@ describe('war message class line: "<emoji> <code> <count>"', () => {
   it('💊 TV 1 ... without styles and with the custom emoji; a class without any emoji keeps "• Tên n"', () => {
     const rs = [...makeRegs(1, { classOf: () => 'Tố Vấn' }), ...makeRegs(2, { classOf: () => 'Cửu Linh', offset: 10 })];
     const text = assertV2Message(buildWarMessage(event, rs, CONFIG)).text;
-    assert.match(text, /\S TV 1 {2}\S+ CL 2/);
+    assert.match(text, /\S+ CL 2 {2}\S+ TV 1/); // most players first
     const styles = new Map([['Tố Vấn', { emoji: null, emojiText: '<:tv:123>', color: null, plain: 'Tố Vấn' }]]);
     assert.match(assertV2Message(buildWarMessage(event, rs, CONFIG, styles)).text, /<:tv:123> TV 1/);
     const bare = new Map([['Lạ Quá', { emoji: null, emojiText: '•', color: null, plain: 'Lạ Quá' }]]);
@@ -180,7 +180,7 @@ describe('war message class line: "<emoji> <code> <count>"', () => {
 describe('📋 Danh sách: names only per class, then "❌ Vắng"', () => {
   const regs = [
     ...makeRegs(3, { classOf: () => 'Tố Vấn', nameOf: (i) => `Vấn${i}` }),
-    ...makeRegs(2, { classOf: () => 'Thiết Y', nameOf: (i) => `Y${i}`, offset: 10, statusOf: () => 'reserve' }),
+    ...makeRegs(2, { classOf: () => 'Thiết Y', nameOf: (i) => `Y${i}`, offset: 10, statusOf: () => 'join' }),
     ...makeRegs(2, { classOf: () => 'Tố Vấn', nameOf: (i) => `Nghỉ${i}`, offset: 20, statusOf: () => 'absent' }),
   ];
   it('no "✅" prefix on the lines; the class fields hold plain names', () => {
@@ -189,7 +189,7 @@ describe('📋 Danh sách: names only per class, then "❌ Vắng"', () => {
     const cls = fields.find((f) => f.name.includes('Tố Vấn'));
     assert.equal(cls.value, 'Vấn0, Vấn1, Vấn2');
     assert.ok(!fields.some((f) => f.value.includes('✅')));
-    assert.ok(fields.find((f) => f.name.includes('Thiết Y')).value === 'Y10, Y11', 'a legacy reserve is listed like a join');
+    assert.ok(fields.find((f) => f.name.includes('Thiết Y')).value === 'Y10, Y11', 'listed in registration order');
   });
   it('the last section is "❌ Vắng (n)" with the names of those who said no; none when nobody did', () => {
     const fields = buildListEmbeds(event, regs, defaults.classes).flatMap((e) => e.toJSON().fields);
@@ -258,6 +258,7 @@ describe('loadGameNames', () => {
     db.isConnected = () => true; // pretend to be connected
     mock.method(gameRoster, 'latest', async () => ({ members: [{ name: 'Cabät' }, { name: 'Kelo' }, { name: 'Hắc Phong L…' }] }));
     mock.method(gameRoster, 'loadMappings', async () => new Map([[sid(1), 'Cabät']]));
+    mock.method(gameRoster, 'memberRoleOf', async () => null); // no guild config here
     const names = await loadGameNames(guildOf([member(1, 'Alone(Cabat)'), member(2, 'kelo'), member(3, 'HacPhongLinh')]));
     assert.deepEqual([...names], [[sid(1), 'Cabät'], [sid(2), 'Kelo']]);
     invalidateGameNames('g1');
@@ -283,6 +284,7 @@ describe('loadGameNames', () => {
         return { members: [{ name: 'Cabät' }, { name: 'Kelo' }] };
       });
       mock.method(gameRoster, 'loadMappings', async () => maps);
+    mock.method(gameRoster, 'memberRoleOf', async () => null); // no guild config here
     });
     afterEach(() => {
       db.isConnected = realIsConnected;

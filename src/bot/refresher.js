@@ -13,6 +13,7 @@ const { buildEventPanelFor } = require('./eventPanel');
 const { v2Create, textDisplay } = require('./ui/common');
 const { eventStats, unregisteredCount, roleIsEmpty, completeInfos } = require('./eventStats');
 const { resolveClassStyles } = require('./classStyle');
+const presence = require('./presence');
 const { logEvent } = require('../eventLog');
 
 const IGNORED_CODES = new Set([10003, 10008, 50001]); // Unknown Channel, Unknown Message, Missing Access
@@ -74,6 +75,7 @@ async function refreshEventOnce(client, eventId) {
     guildId = event.guildId;
     if (event.channelId && event.messageId) {
       const [regs, config] = await Promise.all([listRegistrations(event._id), getConfig(event.guildId)]);
+      presence.note(client, event, regs, config || defaultConfig(event.guildId)); // the bot's status line follows the same numbers
       const channel = await client.channels.fetch(event.channelId);
       await channel.messages.edit(event.messageId, warPayload(event, regs, config || defaultConfig(event.guildId), channel.guild));
     }
@@ -190,13 +192,6 @@ async function retryPendingSaves() {
 const panelTimers = new Map();
 const GONE_CODES = new Set([10003, 10008]); // Unknown Channel / Unknown Message: the dashboard was deleted
 
-// The Google Sheet state shown on the dashboard: connected or not, last successful sync, last error (sheetSync keeps them in memory).
-// sheetSync requires this module, so it is required lazily here.
-function sheetState(config) {
-  const status = require('./sheetSync').getStatus(config.guildId) || {};
-  return { configured: Boolean(config.sheetId), at: status.at || null, error: status.error || null };
-}
-
 // The dashboard payload of a guild: the current event, its numbers and the last in-game roster import.
 async function buildPanelFor(guild, config) {
   const event = await warService.getCurrentEvent(config.guildId);
@@ -208,7 +203,7 @@ async function buildPanelFor(guild, config) {
   }
   const meta = await gameRosterService.latestMeta(config.guildId).catch(() => null); // count + date only, not the member list
   const headcount = await headcountService.loadHeadcount(config.guildId).catch(() => null); // official / apprentice ranks of the same roster
-  return buildPanel({ event, stats, game: meta ? { count: meta.count, at: meta.importedAt } : null, roleEmpty: roleIsEmpty(guild, config, infos), sheet: sheetState(config), headcount, rosterTarget: headcountService.targetOf(config), config });
+  return buildPanel({ event, stats, game: meta ? { count: meta.count, at: meta.importedAt } : null, roleEmpty: roleIsEmpty(guild, config, infos), headcount, rosterTarget: headcountService.targetOf(config), config });
 }
 
 // Forgets the stored ids only while they are still the ones that failed (a dashboard posted meanwhile is kept).
@@ -413,12 +408,17 @@ function scheduleEventPanelRefresh(client, guildId, delay = defaults.refreshDebo
 // id removes the message again, so no card is left that the bot cannot edit.
 // `tagRoleId` = ping that ONE role: a V2 message has no content, so the mention is a text line on top of the card and the send allows exactly
 // that role. It only exists on this first post: every later edit (refreshEventCardOnce) rebuilds the card without it, with nothing allowed.
-async function postEventCard(client, channelId, event, { tagRoleId = null } = {}) {
+// `replyTo` = the id of a message in that channel: the card is posted as a reply to it (a bumped post), without pinging its author.
+async function postEventCard(client, channelId, event, { tagRoleId = null, replyTo = null } = {}) {
   const channel = await client.channels.fetch(channelId);
   const payload = v2Create(buildEventCard(event, { yes: 0, maybe: 0, no: 0 }));
   if (tagRoleId) {
     payload.components = [textDisplay(`<@&${tagRoleId}>`), ...payload.components];
     payload.allowedMentions = { roles: [tagRoleId] };
+  }
+  if (replyTo) {
+    payload.reply = { messageReference: String(replyTo), failIfNotExists: false };
+    payload.allowedMentions = { ...(payload.allowedMentions || { parse: [] }), repliedUser: false };
   }
   const msg = await channel.send(payload);
   try {
@@ -450,11 +450,9 @@ module.exports = {
   refreshPanelNow,
   schedulePanelRefresh,
   postOrUpdatePanel,
-  buildPanelFor,
   redrawAll,
   refreshEventCardNow,
   scheduleEventRefresh,
   postEventCard,
   refreshEventPanelNow,
-  scheduleEventPanelRefresh,
 };

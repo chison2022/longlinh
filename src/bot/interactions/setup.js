@@ -12,15 +12,11 @@ const { postOrUpdateEventPanel } = require('../eventPanel');
 const { eventAdminChannelOf } = require('../../services/eventService');
 const { mailboxReady, loadPublicKey, keyFingerprint } = require('../../services/mailService');
 const { postOrUpdateGatePanel } = require('../gatePanel');
-const { gateHealth } = require('../gateRoles');
+const { gateHealth, roleProblem, PROBLEM_TEXT } = require('../gateRoles');
 const { buildWelcomeModal, readWelcomeModal } = require('../ui/gateSetup');
 const { inboxOf } = require('./mailbox');
 const { NO_PERMISSION, eph } = require('./common');
 const { logEvent, ixCtx } = require('../../eventLog');
-const sheetsGateway = require('../../services/sheets/gateway');
-const eventDoc = require('../../services/sheets/eventDoc');
-const { syncDocNow, getDocStatus, docError } = require('../eventDocSync');
-const { buildEventDocModal } = require('../ui/settingsModal');
 const voiceHang = require('../voiceHang');
 
 // SHA-256 fingerprint of the installed mailbox public key (null when there is none): the owner compares it with the keygen output.
@@ -34,7 +30,7 @@ function mailKeyFingerprint() {
 async function setupView(interaction, config, note, view = null) {
   const guild = interaction.guild;
   if (view === 'gn' || view === 'feat' || view === 'adv') return buildSetupView(config, note, { guild, view });
-  if (view === 'ev') return buildSetupView(config, note, { guild, view, docStatus: getDocStatus(config.guildId) });
+  if (view === 'ev') return buildSetupView(config, note, { guild, view, watchOn: require('../client').messageContentEnabled() }); // (lazy: client.js loads this module)
   if (view === 'gate') return buildSetupView(config, note, { guild, view, health: gateHealth(config, guild) });
   if (view === 'voice') return buildSetupView(config, note, { guild, view, voiceStatus: voiceHang.statusLine(guild, config) });
   if (view === 'mb') return buildSetupView(config, note, { guild, view, mailReady: mailboxReady(), mailFingerprint: mailKeyFingerprint() });
@@ -56,40 +52,10 @@ async function setupView(interaction, config, note, view = null) {
 }
 
 // setup:announce | setup:admin | setup:roles | setup:member | setup:postall (📌 Đăng tất cả) | setup:featview | setup:features (the 🧩 Tính năng select) | setup:advview (⚙️ Nâng cao) | setup:post | setup:gnview | setup:main | setup:gnchan | setup:gnpost
-// | setup:gateview | setup:gatechan | setup:gateadmin | setup:gatestranger | setup:gatetoggle | setup:gateauto | setup:gatepost | setup:gatewelcome (+ modal gatewelcomeModal) (the 🚪 Cổng vào sub-view)
+// | setup:gateview | setup:gatechan | setup:gateadmin | setup:gatestranger | setup:gateguestrole | setup:gatetoggle | setup:gateauto | setup:gatepost | setup:gatewelcome (+ modal gatewelcomeModal) (the 🚪 Cổng vào sub-view)
 // | setup:mbview | setup:mbchan | setup:mbinbox | setup:mbpost (the 📮 Hòm thư sub-view) | setup:evview | setup:evchan | setup:evadmin | setup:evpost (the 🎉 Sự kiện sub-view)
-// 📄 Google Doc submit: empty = disconnect; else the id is checked (the bot can read it) before it is saved, then the Doc is written at once.
-// -> the note shown under the 🎉 Sự kiện view.
-async function onEventDocSubmit(interaction) {
-  const raw = String(interaction.fields.getTextInputValue('link') || '').trim();
-  if (!raw) {
-    await updateConfig(interaction.guildId, { eventDocId: null });
-    logEvent('setup', 'event_doc', { ...ixCtx(interaction), set: false });
-    return '📄 Đã ngắt Google Doc (Doc giữ nguyên nội dung cũ, bot không ghi nữa).';
-  }
-  const id = eventDoc.parseDocId(raw);
-  if (!id) return '⚠️ Link không phải Google Doc. Dạng đúng: https://docs.google.com/document/d/…/edit';
-  if (!sheetsGateway.isAvailable()) return `⚠️ ${sheetsGateway.NO_KEY_HINT()}`;
-  try {
-    await sheetsGateway.getClient().docsGet(id);
-  } catch (err) {
-    logEvent('setup', 'event_doc', { ...ixCtx(interaction), set: false, err, lvl: 'warn' });
-    return `⚠️ ${docError(err)}`;
-  }
-  await updateConfig(interaction.guildId, { eventDocId: id });
-  const res = await syncDocNow(interaction.client, interaction.guildId, 'setup');
-  logEvent('setup', 'event_doc', { ...ixCtx(interaction), set: true, ok: res.ok });
-  return res.ok ? `✅ Đã nối Google Doc và ghi ${res.events} sự kiện. Từ giờ bot tự cập nhật Doc sau mỗi thay đổi (~1 phút).` : `⚠️ Đã lưu link nhưng ghi lỗi: ${res.message}`;
-}
-
 // (all admin-gated: the member side of the name link is gn:*, see ./gameName)
 async function handle(interaction, parts) {
-  if (parts[1] === 'evdoc') {
-    // the 📄 Google Doc button opens a modal: it must be the first answer, so the admin check comes first
-    const current = await getOrCreateConfig(interaction.guildId);
-    if (!isAdmin(interaction.member, current, interaction.memberPermissions)) return interaction.reply(eph(NO_PERMISSION));
-    return interaction.showModal(buildEventDocModal(current, sheetsGateway.accountEmail()));
-  }
   if (parts[1] === 'gatewelcome') {
     // the ✏️ Lời chào button opens a modal: it must be the first answer, so the admin check comes first
     const current = await getOrCreateConfig(interaction.guildId);
@@ -203,17 +169,16 @@ async function handle(interaction, parts) {
       config = await updateConfig(interaction.guildId, { eventChannelId: values[0] || null });
       logEvent('setup', 'channel_set', { ...ixCtx(interaction), select: 'evchan', set: Boolean(values[0]) });
       break;
+    case 'evwatch':
+      view = 'ev';
+      config = await updateConfig(interaction.guildId, { eventWatchChannelId: values[0] || null });
+      logEvent('setup', 'channel_set', { ...ixCtx(interaction), select: 'evwatch', set: Boolean(values[0]) });
+      break;
     case 'evadmin':
       view = 'ev';
       config = await updateConfig(interaction.guildId, { eventAdminChannelId: values[0] || null });
       logEvent('setup', 'channel_set', { ...ixCtx(interaction), select: 'evadmin', set: Boolean(values[0]) });
       break;
-    case 'evdocModal': {
-      view = 'ev';
-      note = await onEventDocSubmit(interaction);
-      config = await getOrCreateConfig(interaction.guildId);
-      break;
-    }
     case 'evpost':
       view = 'ev';
       note = await postEventPanel(interaction, config);
@@ -227,12 +192,30 @@ async function handle(interaction, parts) {
       config = await updateConfig(interaction.guildId, { gateChannelId: values[0] || null });
       logEvent('setup', 'channel_set', { ...ixCtx(interaction), select: 'gatechan', set: Boolean(values[0]) });
       break;
+    case 'gateguestrole': {
+      view = 'gate';
+      // the guest role is handed out on a click-and-approve: it must be safe like the other gate roles (checked here, and again by the health lines)
+      const problem = values[0] ? roleProblem(interaction.guild, values[0], config, 'guest') : null;
+      if (problem && problem !== 'no_manage_roles' && problem !== 'no_bot') {
+        note = `⚠️ Role khách <@&${values[0]}> chưa lưu: ${PROBLEM_TEXT[problem]}.`;
+        logEvent('setup', 'channel_set', { ...ixCtx(interaction), select: 'gateguestrole', set: false, problem });
+        break;
+      }
+      config = await updateConfig(interaction.guildId, { guestRoleId: values[0] || null });
+      logEvent('setup', 'channel_set', { ...ixCtx(interaction), select: 'gateguestrole', set: Boolean(values[0]) });
+      note = values[0] ? '🤝 Đã lưu role khách. Bấm 📌 để bảng cổng vào hiện nút Khách.' : '🤝 Đã tắt nút Khách. Bấm 📌 để bảng cổng vào cập nhật.';
+      break;
+    }
     case 'gateguest': // retired role selects of older /setup messages: nothing is saved, the gate view is just redrawn
     case 'gatepending':
       view = 'gate';
       break;
     case 'gatestranger':
       view = 'gate';
+      if (values[0] && values[0] === config.guestRoleId) {
+        note = `⚠️ Role người lạ <@&${values[0]}> chưa lưu: ${PROBLEM_TEXT.guest_same_as_stranger}.`;
+        break;
+      }
       config = await updateConfig(interaction.guildId, { strangerRoleId: values[0] || null });
       logEvent('setup', 'channel_set', { ...ixCtx(interaction), select: 'gatestranger', set: Boolean(values[0]) });
       break;

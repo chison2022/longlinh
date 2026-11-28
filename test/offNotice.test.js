@@ -8,13 +8,11 @@ const { assertV2Message, assertModal } = require('./discordLimits');
 
 const guildConfigService = require('../src/services/guildConfigService');
 const refresher = require('../src/bot/refresher');
-const sheetSync = require('../src/bot/sheetSync');
 let config;
 let savedPatch;
 guildConfigService.getConfigOrDefault = async () => config;
 guildConfigService.updateConfig = async (guildId, patch) => ((savedPatch = [guildId, patch]), { ...config, ...patch });
 refresher.schedulePanelRefresh = () => {};
-sheetSync.scheduleSync = () => {};
 
 const gameRoster = require('../src/services/gameRosterService');
 const departure = require('../src/services/departureService');

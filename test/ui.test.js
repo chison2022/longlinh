@@ -27,10 +27,10 @@ const makeEvent = (patch = {}) => ({
 
 // 80 registrations: 35 in one class, others spread, 4 with no class, mixed status.
 function eightyRegs() {
-  const statuses = ['join', 'join', 'join', 'reserve', 'absent'];
+  const statuses = ['join', 'join', 'join', 'join', 'absent'];
   return makeRegs(80, {
     classOf: (i) => (i < 35 ? BIG : i >= 76 ? null : CLASSES[i % CLASSES.length]),
-    statusOf: (i) => (i < 35 ? (i % 7 === 6 ? 'reserve' : 'join') : statuses[i % statuses.length]),
+    statusOf: (i) => (i < 35 ? (i % 7 === 6 ? 'join' : 'join') : statuses[i % statuses.length]),
   });
 }
 
@@ -48,20 +48,21 @@ describe('buildWarMessage (Components V2)', () => {
     assert.ok(v2.buttons.every((b) => !b.disabled));
     assert.ok(!v2.customIds.has(`war:st:${EID}:reserve`), 'no Dự bị button any more');
     assert.match(v2.text, /^### ⚔️ Bang chiến CN 20:00/);
-    assert.match(v2.text, /🟢 Đang mở · chốt <t:\d+:R>/);
-    assert.match(v2.text, /-# Đổi được tới <t:\d+:t> <t:\d+:d>/);
+    assert.match(v2.text, /\n🟢 Đang mở · chốt <t:\d+:t> <t:\d+:d> \(<t:\d+:R>\)/);
+    assert.match(v2.text, /-# Trước giờ chốt đổi Tham gia \/ Vắng thoải mái\./);
+    assert.ok(v2.text.indexOf('🕗') < v2.text.indexOf('🟢'), 'the war time comes before the deadline');
   });
   it('time line: start + warDurationMinutes (default 60)', () => {
     const start = vn(2026, 10, 10, 20, 0);
     const line = (schedule) => assertV2Message(buildWarMessage(makeEvent({ startAt: start }), [], { ...CONFIG, schedule })).text.split('\n').find((l) => l.startsWith('🕗'));
-    assert.equal(line(defaults.schedule), `🕗 <t:${TS(start)}:f> – <t:${TS(vn(2026, 10, 10, 21, 0))}:t>`);
+    assert.equal(line(defaults.schedule), `🕗 Thứ 7 <t:${TS(start)}:d> · <t:${TS(start)}:t> – <t:${TS(vn(2026, 10, 10, 21, 0))}:t>`); // 10/10/2026 is a Saturday
     assert.ok(line(undefined).endsWith(`– <t:${TS(vn(2026, 10, 10, 21, 0))}:t>`), 'no schedule -> default duration');
     assert.ok(line({ warDurationMinutes: 90 }).endsWith(`– <t:${TS(vn(2026, 10, 10, 21, 30))}:t>`));
   });
   it('join count / capacity / bar, absent and unregistered (only when known)', () => {
-    const regs = makeRegs(9, { statusOf: (i) => (i < 5 ? 'join' : i < 7 ? 'reserve' : i === 7 ? 'join' : 'absent') });
+    const regs = makeRegs(9, { statusOf: (i) => (i < 5 ? 'join' : i < 7 ? 'join' : i === 7 ? 'join' : 'absent') });
     const withUnreg = assertV2Message(buildWarMessage(makeEvent(), regs, CONFIG, undefined, { unregistered: 47 })).text;
-    assert.match(withUnreg, /✅ \*\*8\*\*\/60 đi  ▰▱▱▱▱▱▱▱▱▱/); // join + legacy reserve, 2 groups x 5 PT x 6
+    assert.match(withUnreg, /✅ \*\*8\*\*\/60 đi  ▰▱▱▱▱▱▱▱▱▱/); // 2 groups x 5 PT x 6
     assert.match(withUnreg, /❌ 1 vắng · ⏳ 47 chưa đăng ký/);
     const unknown = assertV2Message(buildWarMessage(makeEvent(), regs, CONFIG)).text;
     assert.match(unknown, /❌ 1 vắng/);
@@ -82,24 +83,23 @@ describe('buildWarMessage (Components V2)', () => {
     const text = assertV2Message(buildWarMessage(makeEvent(), regs, { ...CONFIG, groupCount: 1 })).text;
     assert.match(text, /\*\*40\*\*\/30 đi  ▰{10}/);
   });
-  it('classes with at least one join on one line, in config order; reserve counts like join', () => {
+  it('classes with at least one join on one line, in config order; every join counts', () => {
     const regs = [
       ...makeRegs(2, { classOf: () => CLASSES[2] }),
-      ...makeRegs(3, { classOf: () => CLASSES[0], offset: 10, statusOf: () => 'reserve' }),
+      ...makeRegs(3, { classOf: () => CLASSES[0], offset: 10, statusOf: () => 'join' }),
       ...makeRegs(1, { classOf: () => CLASSES[1], offset: 20, statusOf: () => 'absent' }),
     ];
     const line = assertV2Message(buildWarMessage(makeEvent(), regs, CONFIG)).text.split('\n').find((l) => /\d/.test(l) && l.includes(EMO(CLASSES[0])));
     assert.equal(line, `${EMO(CLASSES[0])} TY 3  ${EMO(CLASSES[2])} HH 2`); // emoji + initials of the plain name + count
   });
-  it('warns when a role is short of the PTs needed: ceil(join / 6)', () => {
+  it('the public card never shows the "⚠️ Thiếu … PT" warnings (the managers\' panel does)', () => {
     const regs = [
       ...makeRegs(10, { classOf: () => CLASSES[2] }), // 10 -> 2 PT
       ...makeRegs(1, { classOf: () => CLASSES[1], offset: 100 }), // 1 Tố Vấn
       ...makeRegs(2, { classOf: () => CLASSES[0], offset: 200 }), // 2 Thiết Y
     ];
     const text = assertV2Message(buildWarMessage(makeEvent(), regs, CONFIG)).text; // 13 join -> 3 PT
-    assert.match(text, /⚠️ Thiếu Tố Vấn: 1\/3 PT/);
-    assert.match(text, /⚠️ Thiếu Thiết Y: 2\/3 PT/);
+    assert.ok(!text.includes('Thiếu'));
     const enough = assertV2Message(buildWarMessage(makeEvent(), makeRegs(6, { classOf: (i) => CLASSES[i % 2] }), CONFIG)).text; // 1 PT, 3+3
     assert.ok(!enough.includes('Thiếu'));
   });
@@ -113,7 +113,7 @@ describe('buildWarMessage (Components V2)', () => {
     assert.ok(!by(`war:list:${EID}`).disabled);
     assert.ok(!by(`war:tk:${EID}`).disabled, 'links are persistent: allowed after the deadline');
     assert.match(v2.text, /🔒 Đã chốt/);
-    assert.ok(!v2.text.includes('-#'), 'footer only while open');
+    assert.ok(!v2.text.includes('Trước giờ chốt'), 'footer only while open');
   });
   it('status lines and accent colours: open green, locked orange, published blue, done grey', () => {
     const expect = { open: [0x2ecc71, '🟢 Đang mở'], locked: [0xe67e22, '🔒 Đã chốt'], published: [0x3498db, '📢 Đã công bố'], done: [0x95a5a6, '⚫ Đã kết thúc'] };
@@ -152,7 +152,10 @@ describe('buildWarMessage (Components V2)', () => {
     assertV2Message(buildWarMessage(makeEvent(), regs, { classes, groupCount: 2 }, styles));
   });
   it('empty registrations show a placeholder; unknown status still renders', () => {
-    assert.match(assertV2Message(buildWarMessage(makeEvent(), [], CONFIG)).text, /Chưa có ai đăng ký/);
+    const empty = assertV2Message(buildWarMessage(makeEvent(), [], CONFIG)).text;
+    assert.match(empty, /✅ \*\*0\*\*\/\d+ đi · chưa ai đăng ký/);
+    assert.ok(!empty.includes('▱'), 'no all-empty progress bar');
+    assert.match(empty, /-# Số người theo phái hiện ở đây khi có người đăng ký\./);
     assertV2Message(buildWarMessage(makeEvent({ status: 'weird' }), [], CONFIG));
   });
   it('the edit payload clears embeds and the create payload carries neither content nor embeds', () => {
@@ -191,7 +194,7 @@ describe('buildListEmbeds', () => {
     const classFields = fields.filter((f) => !f.name.startsWith('❌ Vắng'));
     assert.ok(classFields[classFields.length - 1].name.includes('Chưa rõ'));
   });
-  it('lists every registered (join/reserve) member for a realistic 80-person guild', () => {
+  it('lists every registered member for a realistic 80-person guild', () => {
     const regs = eightyRegs();
     const text = allText(buildListEmbeds(makeEvent(), regs, CLASSES));
     const missing = regs.filter((r) => r.status !== 'absent' && !text.includes(r.displayName));
@@ -289,36 +292,29 @@ describe('buildPanel (live V2 dashboard)', () => {
     assert.match(v2.text, /### 🏯 Bảng điều khiển/);
     assert.match(v2.text, /Chưa có bang chiến tuần này/);
     assert.match(v2.text, /-# Chỉ quản lý dùng được các nút này\./);
-    assert.deepEqual(idsOf(v2), ['adm:create', 'adm:lock', 'tm:pub', 'adm:unreg', 'adm:game', 'adm:sheet', 'adm:settings', 'adm:offcfg']);
+    assert.deepEqual(idsOf(v2), ['adm:create', 'adm:lock', 'tm:pub', 'adm:regexp', 'adm:unreg', 'adm:game', 'adm:report', 'adm:settings', 'adm:offcfg']);
     for (const gone of ['adm:export', 'adm:roster', 'adm:sheetsync']) assert.ok(!idsOf(v2).includes(gone), `${gone} left the dashboard`);
-    assert.deepEqual(v2.json[0].components.filter((c) => c.type === 1).map((r) => r.components.map((b) => b.label)), [['⚔️ Tạo bang chiến', '🔒 Chốt', '📢 Công bố'], ['👥 Chưa đăng ký', '🎮 Thành viên game', '📊 Google Sheet'], ['⚙️ Cài đặt', '⚙️ Ngưỡng']], 'rows of at most 4 buttons (the retired ⚖️ / 🎲 stay off even with an old config)');
-    assert.match(v2.text, /📊 Sheet: chưa nối/);
+    assert.deepEqual(v2.json[0].components.filter((c) => c.type === 1).map((r) => r.components.map((b) => b.label)), [['⚔️ Tạo bang chiến', '🔒 Chốt', '📢 Công bố', '📋 Dữ liệu đăng ký'], ['👥 Chưa đăng ký', '🎮 Thành viên game', '📊 Báo cáo'], ['⚙️ Cài đặt', '🎚️ Ngưỡng']], 'rows of at most 4 buttons (the retired ⚖️ / 🎲 stay off even with an old config)');
     assert.ok(!idsOf(v2).includes('adm:teams'), 'no Chia đội button any more');
     assert.ok(!v2.text.includes('Chia đội') && !v2.text.includes('Tự chia'));
     const disabled = (id) => v2.buttons.find((b) => b.custom_id === id).disabled === true;
     assert.equal(disabled('adm:create'), false);
-    for (const id of ['adm:lock', 'tm:pub']) assert.equal(disabled(id), true, id);
-    assert.equal(disabled('adm:sheet'), false);
+    for (const id of ['adm:lock', 'tm:pub', 'adm:regexp']) assert.equal(disabled(id), true, id);
+    assert.equal(disabled('adm:report'), false);
     assert.ok(!v2.text.includes('Game:'), 'no roster import -> no game line');
   });
   it('open event: title, status, deadline, counts, warnings; "Chốt" enabled', () => {
     const event = makeEvent();
     const regs = regsOf(40);
     const v2 = assertV2Message(buildPanel({ event, stats: statsFor(event, regs, { unregistered: 20 }) }));
-    assert.match(v2.text, /⚔️ \*\*Bang chiến CN 20:00 \(11\/10\)\*\* · 🟢 Đang mở đăng ký · chốt <t:\d+:R>/);
-    assert.match(v2.text, /✅ 40\/60 · ❌ 0 · ⏳ 20/);
+    assert.match(v2.text, /⚔️ \*\*Bang chiến CN 20:00 \(11\/10\)\*\* · 🟢 Đang mở đăng ký\n⏰ Chốt <t:\d+:t> <t:\d+:d> \(<t:\d+:R>\)/);
+    assert.match(v2.text, /✅ \*\*40\*\*\/60 đi · ❌ 0 vắng · ⏳ 20 chưa đăng ký/);
     const lock = v2.buttons.find((b) => b.custom_id === 'adm:lock');
     assert.equal(lock.label, '🔒 Chốt');
     assert.ok(!lock.disabled);
     const pub = v2.buttons.find((b) => b.custom_id === `tm:pub:${event._id}`);
     assert.equal(pub.label, '📢 Công bố');
     assert.ok(!pub.disabled);
-    const sheetText = (sheet) => assertV2Message(buildPanel({ event, stats: statsFor(event, regs), sheet })).text;
-    assert.match(sheetText({ configured: true }), /📊 Sheet: chưa đồng bộ/);
-    assert.match(sheetText({ configured: true, at: NOW }), /📊 Sheet: đồng bộ <t:\d+:R>/);
-    assert.match(sheetText({ configured: true, at: NOW, error: 'Chưa chia sẻ quyền\nEditor' }), /📊 Sheet: lỗi: Chưa chia sẻ quyền Editor/);
-    assert.match(sheetText({ configured: false }), /📊 Sheet: chưa nối/);
-    assert.ok(sheetText({ configured: true, error: 'x'.repeat(500) }).length < 900, 'a long error is cut');
     const done = assertV2Message(buildPanel({ event: makeEvent({ status: 'done' }), stats: statsFor(makeEvent({ status: 'done' }), regs) }));
     assert.ok(done.buttons.find((b) => b.custom_id === `tm:pub:${event._id}`).disabled, 'a finished war cannot be published');
   });

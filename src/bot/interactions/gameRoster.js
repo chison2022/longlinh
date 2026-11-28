@@ -10,10 +10,9 @@ const { memberInfo, isStranger } = require('../../services/rosterService');
 const { formatLocalDateTime, discordTs } = require('../../utils/time');
 const { stylesOf, styleOf, lineupStyles } = require('../classStyle');
 const { ensureMembers, MEMBERS_WARNING } = require('../memberCache');
-const { buildGameUploadModal, buildGameAddModal } = require('../ui/settingsModal');
+const { buildGameUploadModal, buildGameAddModal, buildGameUidModal } = require('../ui/settingsModal');
 const { invalidateGameNames } = require('../gameNames');
 const { schedulePanelRefresh } = require('../refresher');
-const { scheduleSync } = require('../sheetSync');
 const { logEvent, ixCtx } = require('../../eventLog');
 
 const MAX_FILE_BYTES = 2 * 1024 * 1024;
@@ -44,14 +43,17 @@ function setImageLoader(loader) {
   rosterImage = undefined;
 }
 
-const buttons = () =>
+// Two rows (a row holds 5 buttons at most).
+const buttons = () => [
   new ActionRowBuilder().addComponents(
     new ButtonBuilder().setCustomId('adm:gamexlsx').setLabel('📥 Tải Excel').setStyle(ButtonStyle.Secondary),
     new ButtonBuilder().setCustomId('adm:gmap').setLabel('🔗 Ghép tên').setStyle(ButtonStyle.Secondary),
     new ButtonBuilder().setCustomId('adm:gren').setLabel('✏️ Đổi tên').setStyle(ButtonStyle.Secondary),
     new ButtonBuilder().setCustomId('adm:gameadd').setLabel('➕ Thêm tên game').setStyle(ButtonStyle.Secondary),
     new ButtonBuilder().setCustomId('adm:gameup').setLabel('📤 Cập nhật danh sách').setStyle(ButtonStyle.Primary)
-  );
+  ),
+  new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('adm:gameuid').setLabel('🆔 ID game').setStyle(ButtonStyle.Secondary)),
+];
 
 const esc = (s) => escapeMarkdown(String(s));
 // Up to `max` items joined with ", " and a "… +k" tail; the whole text is cut to `limit` chars (embed field cap).
@@ -82,10 +84,12 @@ async function load(interaction, config) {
   const prev = await gameRoster.previous(interaction.guildId);
   const { complete } = await ensureMembers(interaction.guild);
   // "Kẻ lạ mặt" holders are not members yet: they are not offered as Discord-only people (their existing links still count)
-  const infos = [...interaction.guild.members.cache.values()].map(memberInfo).filter((m) => !isStranger(m, config) || mappingsHas(m.id)).map((m) => ({ id: m.id, name: m.name, bot: m.bot }));
+  const infos = [...interaction.guild.members.cache.values()].map(memberInfo).filter((m) => !isStranger(m, config) || mappingsHas(m.id)).map((m) => ({ id: m.id, name: m.name, bot: m.bot, roleIds: m.roleIds }));
   const { match, mappings } = await gameRoster.matchGuild(interaction.guildId, infos, roster);
   const matchedNames = new Set(match.matched.map((m) => m.game));
-  const members = roster.members.map((m) => ({ ...m, inDiscord: matchedNames.has(m) }));
+  const infoName = new Map(infos.map((p) => [p.id, p.name]));
+  const discordOf = new Map(match.matched.map((m) => [m.game, infoName.get(m.discordId)]));
+  const members = roster.members.map((m) => ({ ...m, inDiscord: matchedNames.has(m), discordName: discordOf.get(m) || '' }));
   // linked to a game name that the roster no longer has, and still here: from data already loaded (no extra Discord call)
   const linked = [...mappings].map(([discordId, gameName]) => ({ discordId, gameName, source: mappings.sources && mappings.sources.get(discordId) }));
   const departed = departure.findDeparted(linked, roster.members, new Map(infos.map((p) => [p.id, { name: p.name, bot: p.bot }])));
@@ -180,13 +184,13 @@ async function buildView(interaction, config, note) {
   const data = await load(interaction, config);
   if (!data) {
     logEvent('roster', 'view', { ...ixCtx(interaction), hasRoster: false });
-    return { content: [note, NO_ROSTER].filter(Boolean).join('\n'), components: [buttons()] };
+    return { content: [note, NO_ROSTER].filter(Boolean).join('\n'), components: buttons() };
   }
   const styles = stylesOf(interaction.guild, config);
   const files = await pngFiles(data, config, styles, interaction.guild);
   logEvent('roster', 'view', { ...ixCtx(interaction), hasRoster: true, members: data.members.length, matched: data.match.matched.length, complete: data.complete, image: files ? 'png' : 'text' });
   const content = [note, data.complete ? null : MEMBERS_WARNING, files ? null : textFallback(data.members)].filter(Boolean).join('\n');
-  return { content: content || undefined, embeds: [buildEmbed(data, config, styles)], files: files || [], components: [buttons()], allowedMentions: { parse: [] } };
+  return { content: content || undefined, embeds: [buildEmbed(data, config, styles)], files: files || [], components: buttons(), allowedMentions: { parse: [] } };
 }
 
 // adm:game
@@ -203,9 +207,9 @@ async function onBack(interaction, config) {
 // adm:gamexlsx
 async function onXlsx(interaction, config) {
   const data = await load(interaction, config);
-  if (!data) return interaction.editReply({ content: NO_ROSTER, components: [buttons()] });
+  if (!data) return interaction.editReply({ content: NO_ROSTER, components: buttons() });
   const styles = stylesOf(interaction.guild, config);
-  const xlsx = await buildGameRosterXlsx(data.members, { classes: config.classes, styles: lineupStyles(styles) });
+  const xlsx = await buildGameRosterXlsx(data.members, { classes: config.classes, styles: lineupStyles(styles), importedAt: data.roster.importedAt });
   const day = formatLocalDateTime(new Date(data.roster.importedAt)).split(' ')[0].replace('/', '-');
   return interaction.editReply({ content: `📥 Thành viên game — ${data.members.length} người${data.complete ? '' : `\n${MEMBERS_WARNING}`}`, files: [new AttachmentBuilder(xlsx, { name: `thanh-vien-game-${day}.xlsx` })] });
 }
@@ -217,10 +221,11 @@ function onUpload(interaction) {
 
 const CDN_HOST = /^(cdn\.discordapp\.com|media\.discordapp\.net)$/;
 
-// The attachment's bytes from the Discord CDN; throws an Error with a Vietnamese message.
-async function download(att) {
-  if (!/\.xlsx$/i.test(att.name || '')) throw new Error('Chỉ nhận file .xlsx.');
-  if (att.size > MAX_FILE_BYTES) throw new Error('File quá lớn (tối đa 2 MB).');
+// A file a manager uploaded in a modal, read from Discord's CDN with a size cap. ext / kind: the accepted extension and its name.
+async function download(att, { ext = /\.xlsx$/i, kind = '.xlsx', max = MAX_FILE_BYTES } = {}) {
+  if (!ext.test(att.name || '')) throw new Error(`Chỉ nhận file ${kind}.`);
+  const TOO_BIG = `File quá lớn (tối đa ${max >= 1024 * 1024 ? `${Math.round(max / 1024 / 1024)} MB` : `${Math.round(max / 1024)} KB`}).`;
+  if (att.size > max) throw new Error(TOO_BIG);
   let url;
   try {
     url = new URL(att.url);
@@ -235,8 +240,7 @@ async function download(att) {
     throw new Error('Không tải được file từ Discord, thử lại sau.');
   }
   if (!res.ok) throw new Error(`Không tải được file từ Discord (HTTP ${res.status}).`);
-  const TOO_BIG = 'File quá lớn (tối đa 2 MB).';
-  if (Number(res.headers && res.headers.get('content-length')) > MAX_FILE_BYTES) throw new Error(TOO_BIG);
+  if (Number(res.headers && res.headers.get('content-length')) > max) throw new Error(TOO_BIG);
   if (!res.body || typeof res.body.getReader !== 'function') throw new Error('Không tải được file từ Discord, thử lại sau.');
   const chunks = [];
   let received = 0;
@@ -246,7 +250,7 @@ async function download(att) {
       const { done, value } = await reader.read();
       if (done) break;
       received += value.length;
-      if (received > MAX_FILE_BYTES) {
+      if (received > max) {
         await reader.cancel().catch(() => {});
         throw new Error(TOO_BIG);
       }
@@ -283,7 +287,6 @@ async function onUploadSubmit(interaction, config) {
   const prev = await gameRoster.latest(interaction.guildId).catch(() => null); // only for the added / removed counts of the log line
   await gameRoster.saveImport({ guildId: interaction.guildId, importedBy: interaction.user.id, source: att.name, members });
   logImport(interaction, members, prev);
-  scheduleSync(interaction.client, interaction.guildId); // the LongLinh_GameRoster tab
   schedulePanelRefresh(interaction.client, interaction.guildId); // the dashboard shows the roster's size and date
   departNotice.noticeGuild(interaction.client, interaction.guildId, { guild: interaction.guild, config }); // managers hear who left the game right away (never throws; the claim stops a double post with the tick)
   offNotice.noticeGuild(interaction.client, interaction.guildId, { guild: interaction.guild, config }); // ... and who has been off too long without asking (same claim pattern)
@@ -309,9 +312,24 @@ async function onAddSubmit(interaction, config) {
   }
   logEvent('roster', 'manual_add', { ...ixCtx(interaction), ok: true });
   invalidateGameNames(interaction.guildId);
-  scheduleSync(interaction.client, interaction.guildId);
   schedulePanelRefresh(interaction.client, interaction.guildId);
   return interaction.editReply(await buildView(interaction, config, `✅ Đã thêm **${esc(r.member.name)}** (${esc(r.member.className)} · ${esc(r.member.rank)}) vào danh sách game. Người này chọn được tên ở bảng 🎮 và ở cổng vào ngay; lần cập nhật danh sách sau sẽ thay bằng dữ liệu thật.`));
 }
 
-module.exports = { onView, onBack, onXlsx, onUpload, onUploadSubmit, onAdd, onAddSubmit, setImageLoader, MAX_FILE_BYTES, buildEmbedForTest: buildEmbed };
+// adm:gameuid (opens the form) / adm:gameuidModal: a manager sets or removes the in-game ID of a character (see gameRosterService.setGameUid).
+function onUid(interaction) {
+  return interaction.showModal(buildGameUidModal());
+}
+
+async function onUidSubmit(interaction, config) {
+  const name = interaction.fields.getTextInputValue('name');
+  const r = await gameRoster.setGameUid(interaction.guildId, name, interaction.fields.getTextInputValue('uid'));
+  if (r.error) {
+    logEvent('roster', 'game_uid', { ...ixCtx(interaction), ok: false, reason: r.error.slice(0, 60) });
+    return interaction.editReply(`❌ ${r.error}`);
+  }
+  logEvent('roster', 'game_uid', { ...ixCtx(interaction), ok: true, cleared: !r.uid });
+  return interaction.editReply(await buildView(interaction, config, r.uid ? `✅ Đã lưu ID game **${r.uid}** cho **${esc(r.name)}**.` : `✅ Đã xoá ID game của **${esc(r.name)}**.`));
+}
+
+module.exports = { download, onUid, onUidSubmit, onView, onBack, onXlsx, onUpload, onUploadSubmit, onAdd, onAddSubmit, setImageLoader, MAX_FILE_BYTES, buildEmbedForTest: buildEmbed };

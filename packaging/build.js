@@ -50,15 +50,11 @@ function findIscc() {
 // --env <path> --out <dir> (both optional). Defaults: <repo>/.env and <repo>/dist. --wsb also writes LongLinh-test.wsb into --out
 // (the sandbox config, HostFolder = the out dir); off by default so dist/ keeps only the two exes and the password file.
 function parseArgs(argv) {
-  const opts = { env: path.join(root, '.env'), out: path.join(root, 'dist'), wsb: false, googleKey: null }; // googleKey: null = default (shipped in a normal build, never with --wsb)
+  const opts = { env: path.join(root, '.env'), out: path.join(root, 'dist'), wsb: false };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--wsb') {
       opts.wsb = true;
-    } else if (a === '--with-google-key') {
-      opts.googleKey = true;
-    } else if (a === '--no-google-key') {
-      opts.googleKey = false;
     } else if (a === '--env' || a === '--out') {
       if (!argv[i + 1] || argv[i + 1].startsWith('--')) throw new Error(`${a} needs a value`);
       opts[a.slice(2)] = path.resolve(argv[++i]);
@@ -70,13 +66,6 @@ function parseArgs(argv) {
 }
 
 // PORT from the .env text (the status script needs it but a normal user cannot read the .env). Default 3000.
-// GOOGLE_KEY_FILE from the .env text (absolute, or relative to the .env's folder); default <env dir>/google-key.json.
-function googleKeyPath(envText, envDir) {
-  const m = /^\s*GOOGLE_KEY_FILE\s*=\s*["']?([^"'#\r\n]+?)["']?\s*(?:#.*)?$/m.exec(envText || '');
-  const file = m ? m[1].trim() : '';
-  return file ? path.resolve(envDir, file) : path.join(envDir, 'google-key.json');
-}
-
 // PG_CA from the .env text: the CA certificate of the PostgreSQL service, a path RELATIVE to the .env's folder (the installed
 // bot reads it next to its own .env). -> the relative path, or null when the .env has none.
 function pgCaPath(envText) {
@@ -175,17 +164,11 @@ function assertNoMailPassphrase(envText) {
 }
 
 function main(argv = process.argv.slice(2)) {
-  const { env: envFile, out, wsb, googleKey } = parseArgs(argv);
-  if (wsb && googleKey === true) throw new Error('--wsb refused with --with-google-key: the sandbox folder must never hold the Google service-account key.');
+  const { env: envFile, out, wsb } = parseArgs(argv);
   const stage = path.join(out, 'stage');
   if (wsb) assertWsbEnvSafe(envFile);
   if (!fs.existsSync(envFile)) throw new Error(`.env not found (${envFile}): the installer ships it`);
   assertNoMailPassphrase(fs.readFileSync(envFile, 'utf8'));
-  const keyFile = googleKeyPath(fs.readFileSync(envFile, 'utf8'), path.dirname(envFile)); // optional: the Google Sheets service-account key (secret, like the .env)
-  const shipKey = googleKey === null ? !wsb : googleKey; // --wsb builds never carry the key
-  if (googleKey === true && !fs.existsSync(keyFile)) throw new Error(`--with-google-key: key file not found (${keyFile})`);
-  const keyIncluded = shipKey && fs.existsSync(keyFile);
-  console.log(keyIncluded ? `> Google key: included (${keyFile})` : `> Google key: NOT included (${wsb ? '--wsb build' : shipKey ? 'no key file at ' + keyFile : '--no-google-key'}); the Sheets sync stays off until a key is placed next to the exe`);
   assertNoPrivateKeys(KEY_SCAN_DIRS.map((d) => path.join(root, d))); // before pkg bundles anything
   const mailKey = path.join(root, 'config', 'mailbox-public.pem');
   console.log(fs.existsSync(mailKey) ? '> Mailbox public key: included (config/mailbox-public.pem)' : '> Mailbox public key: MISSING (config/mailbox-public.pem); anonymous letters stay off in this build (run npm run mail:keygen first)');
@@ -206,7 +189,6 @@ function main(argv = process.argv.slice(2)) {
       fs.copyFileSync(path.join(path.dirname(envFile), ca), path.join(stage, ca));
       console.log(`> PostgreSQL CA: included (${ca})`);
     } else console.log('> PostgreSQL CA: MISSING (PG_CA in the .env): the bot will not connect');
-    if (keyIncluded) fs.copyFileSync(keyFile, path.join(stage, 'google-key.json'));
     fs.writeFileSync(path.join(stage, 'port.txt'), `${readPort(fs.readFileSync(envFile, 'utf8'))}\r\n`); // non-secret, user-readable
     fs.cpSync(path.join(root, 'assets', 'fonts'), path.join(stage, 'assets', 'fonts'), { recursive: true });
     for (const f of ['install-task.ps1', 'power.ps1', 'status.ps1', 'status.cmd', 'restart.cmd', 'dir-guard.ps1']) fs.copyFileSync(path.join(__dirname, f), path.join(stage, 'tools', f));
@@ -242,4 +224,4 @@ if (require.main === module) {
   }
 }
 
-module.exports = { assertNoMailPassphrase, findPrivateKeys, assertNoPrivateKeys, KEY_SCAN_DIRS, isccCandidates, pkgEnv, renderWsb, xmlEscape, assertWsbEnvSafe, generatePassword, resolvePassword, PASSWORD_ALPHABET, parseArgs, readPort, googleKeyPath, pgCaPath, runIscc, main };
+module.exports = { assertNoMailPassphrase, findPrivateKeys, assertNoPrivateKeys, KEY_SCAN_DIRS, isccCandidates, pkgEnv, renderWsb, xmlEscape, assertWsbEnvSafe, generatePassword, resolvePassword, PASSWORD_ALPHABET, parseArgs, readPort, pgCaPath, runIscc, main };

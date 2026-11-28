@@ -1,4 +1,4 @@
--- Long Linh: PostgreSQL schema (draft for the move off MongoDB Atlas, see the plan in memory "pg-migration-plan").
+-- Long Linh: PostgreSQL schema (the bot moved here from MongoDB Atlas in October 2026).
 --
 -- Conventions
 -- - Discord snowflakes (guild, user, channel, message ids) are text: they overflow a JS number.
@@ -69,12 +69,19 @@ create table game_characters (
   left_at         timestamptz,                  -- set when a newer import no longer lists it; null = still in the guild
   returned_at     timestamptz,                  -- when an import listed it again after it had left
   old_names       text[] not null default '{}', -- earlier names, oldest first (✏️ Đổi tên confirmed by a manager)
+  game_uid        text,                         -- in-game character ID, digits only (5-20); null = unknown
+  game_uid_by     text,                         -- null = set by a manager / the gate; a Discord id = typed by that member (gn:uid), cleared with their self link
+  note            text,                         -- the managers' note (📊 Báo cáo -> ✏️ Sửa dữ liệu); null = none
+  note_by         text,                         -- Discord id of the manager who wrote it
+  note_at         timestamptz,
   created_at      timestamptz not null default now(),
   updated_at      timestamptz not null default now(),
   unique (guild_id, id)
 );
 -- a departed character keeps its row, so a newcomer may take the same name
 create unique index game_characters_active_name on game_characters (guild_id, name_key) where left_at is null;
+-- an in-game ID is never shared, a departed character included (a rename moves the ID to the new row)
+create unique index game_characters_uid on game_characters (guild_id, game_uid) where game_uid is not null;
 
 -- 1 character <-> 1 Discord account (clone accounts are simply not linked).
 -- Automatic name matches are not stored: they are worked out on read, as today.
@@ -107,6 +114,7 @@ create table war_events (
   lineup_url        text,
   lineup_note       text not null default '',
   published_at      timestamptz,
+  open_pinged_at    timestamptz,                -- the "registration is open" role ping was sent (at most once per war)
   attendance_at     timestamptz,                -- when the "went for real" list of the result screen was imported; null = not yet
   attendance_source text not null default '',   -- file it came from
   created_at        timestamptz not null default now(),
@@ -139,7 +147,8 @@ create table attendance_entries (
   member_id     bigint references discord_members (id) on delete set null, -- Discord member at import time; null = none found
   how           text not null default 'none' check (how in ('link', 'auto', 'none')),
   stats         jsonb,                          -- optional screen numbers { diem, ha, chet, ... }
-  primary key (war_id, seen_name)
+  round         smallint not null default 1,    -- the round of the evening (an evening may have two result screens)
+  primary key (war_id, round, seen_name)
 );
 create index attendance_entries_character on attendance_entries (character_id);
 
@@ -150,9 +159,9 @@ create table guild_events (
   title                  varchar(100) not null,
   description            varchar(4000) not null default '',
   category               text not null,
-  start_at               timestamptz not null,
+  start_at               timestamptz,                     -- null = no time (an event opened from a post without one: only a manager locks it)
   end_at                 timestamptz,
-  deadline_at            timestamptz not null,
+  deadline_at            timestamptz,                     -- null = no deadline (same)
   capacity               int check (capacity >= 1),       -- null = unlimited; enforced by locking the event row and counting 'yes'
   min_participants       int check (min_participants >= 1),
   min_notice_at          timestamptz,
@@ -160,6 +169,7 @@ create table guild_events (
   remind_before_minutes  int not null default 60 check (remind_before_minutes >= 0),
   channel_id             text,
   message_id             text,
+  source_message_id      text,                            -- the post in the watched channel this event was opened from (a "bump"); null = made in the bot
   status                 text not null default 'open' check (status in ('open', 'locked', 'cancelled', 'done')),
   created_by             text,
   reminded_at            timestamptz,
@@ -170,6 +180,7 @@ create table guild_events (
 );
 create index guild_events_guild_status on guild_events (guild_id, status, start_at);
 create index guild_events_due on guild_events (status, deadline_at);
+create unique index guild_events_source on guild_events (guild_id, source_message_id) where source_message_id is not null; -- one event per post
 
 create table event_replies (
   event_id      char(24) not null,
@@ -192,6 +203,7 @@ create table gate_requests (
   game_name         text not null,              -- the name as asked (kept even when character_id is set)
   game_name_free    boolean not null default false,
   class_name        text not null default '',
+  game_uid          text,                       -- optional in-game ID typed by the applicant
   status            text not null default 'pending' check (status in ('pending', 'approved', 'rejected', 'guest', 'cancelled', 'revoked')),
   decided_by        text,
   decided_at        timestamptz,
@@ -203,6 +215,8 @@ create table gate_requests (
   foreign key (guild_id, member_id) references discord_members (guild_id, id) on delete cascade
 );
 create unique index gate_requests_one_pending on gate_requests (guild_id, member_id) where status = 'pending';
+-- a pending request reserves its in-game ID: two applicants cannot ask with the same one
+create unique index gate_requests_pending_uid on gate_requests (guild_id, game_uid) where status = 'pending' and game_uid is not null;
 create index gate_requests_guild_status on gate_requests (guild_id, status, created_at desc);
 
 -- ---------------------------------------------------------------- mailbox (kept although empty)

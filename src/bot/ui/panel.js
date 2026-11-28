@@ -21,27 +21,21 @@ const PANEL_COLOR = 0x9b59b6;
 const button = (id, label, style = ButtonStyle.Secondary, disabled = false) =>
   new ButtonBuilder().setCustomId(id).setLabel(label).setStyle(style).setDisabled(disabled);
 
-// The "📊 Sheet" line of the dashboard: not connected / last error / last successful sync / connected but not synced yet.
-function sheetLine(sheet) {
-  if (!sheet || !sheet.configured) return '📊 Sheet: chưa nối';
-  if (sheet.error) return `📊 Sheet: lỗi: ${truncate(String(sheet.error).replace(/\s+/g, ' '), 120)}`;
-  if (sheet.at) return `📊 Sheet: đồng bộ ${discordTs(new Date(sheet.at), 'R')}`;
-  return '📊 Sheet: chưa đồng bộ';
-}
-
 // The admin dashboard: ONE live Components V2 message (refreshed by bot/refresher.js).
 // `event` = the current war event or null; `stats` = eventStats() of it; `game` = { count, at } of the last in-game roster import;
 // `roleEmpty` = the member role is set but nobody holds it (the member cache is complete): the "⏳ chưa đăng ký" count is left out and this is said instead.
 // `headcount` = { official, apprentice } of the latest game roster (null without a roster: no quân số line); `rosterTarget` = the wanted number of official members.
 // The customIds are the same as the first (embed) dashboard had, so an old dashboard keeps working until it is redrawn.
-// `sheet` = { configured, at?, error? } : the Google Sheet the bot feeds, its last successful sync and last failure (memory of this process).
-function buildPanel({ event = null, stats = null, game = null, roleEmpty = false, sheet = null, headcount = null, rosterTarget, config = null } = {}) {
+function buildPanel({ event = null, stats = null, game = null, roleEmpty = false, headcount = null, rosterTarget, config = null } = {}) {
   const lines = [];
   if (event && stats) {
-    const deadline = event.status === 'open' ? ` · chốt ${discordTs(new Date(event.deadlineAt), 'R')}` : '';
-    lines.push(`⚔️ **${truncate(event.title, 150)}** · ${STATUS_LABELS[event.status] || event.status}${deadline}`);
+    lines.push(`⚔️ **${truncate(event.title, 150)}** · ${STATUS_LABELS[event.status] || event.status}`);
+    if (event.status === 'open') {
+      const deadline = new Date(event.deadlineAt);
+      lines.push(`⏰ Chốt ${discordTs(deadline, 't')} ${discordTs(deadline, 'd')} (${discordTs(deadline, 'R')})`);
+    }
     lines.push(
-      `✅ ${stats.join}/${stats.capacity} · ❌ ${stats.absent}${stats.unregistered === null ? '' : ` · ⏳ ${stats.unregistered}`}`
+      `✅ **${stats.join}**/${stats.capacity} đi · ❌ ${stats.absent} vắng${stats.unregistered === null ? '' : ` · ⏳ ${stats.unregistered} chưa đăng ký`}`
     );
     lines.push(...stats.missing.map(missingLine));
   } else {
@@ -55,7 +49,6 @@ function buildPanel({ event = null, stats = null, game = null, roleEmpty = false
   if (roleEmpty) member.push('⚠️ Role thành viên chưa có ai');
   if (game) member.push(`🎮 Game: ${game.count} người · cập nhật ${discordTs(new Date(game.at), 'R')}`);
   member.push(...headcountLines(headcount, rosterTarget));
-  member.push(sheetLine(sheet));
 
   const container = new ContainerBuilder()
     .setAccentColor(PANEL_COLOR)
@@ -64,7 +57,8 @@ function buildPanel({ event = null, stats = null, game = null, roleEmpty = false
       new ActionRowBuilder().addComponents(
         button('adm:create', '⚔️ Tạo bang chiến', ButtonStyle.Primary),
         locked ? button('adm:lock', '🟢 Mở lại', ButtonStyle.Success) : button('adm:lock', '🔒 Chốt', ButtonStyle.Secondary, !canLock),
-        button(has ? `tm:pub:${event._id}` : 'tm:pub', '📢 Công bố', ButtonStyle.Primary, !canPublish)
+        button(has ? `tm:pub:${event._id}` : 'tm:pub', '📢 Công bố', ButtonStyle.Primary, !canPublish),
+        button('adm:regexp', '📋 Dữ liệu đăng ký', ButtonStyle.Secondary, !has)
       )
     )
     .addSeparatorComponents(separator())
@@ -73,10 +67,10 @@ function buildPanel({ event = null, stats = null, game = null, roleEmpty = false
       new ActionRowBuilder().addComponents(
         button('adm:unreg', '👥 Chưa đăng ký'),
         button('adm:game', '🎮 Thành viên game'),
-        button('adm:sheet', '📊 Google Sheet')
+        button('adm:report', '📊 Báo cáo')
       )
     )
-    .addActionRowComponents(new ActionRowBuilder().addComponents(button('adm:settings', '⚙️ Cài đặt'), button('adm:offcfg', '⚙️ Ngưỡng')))
+    .addActionRowComponents(new ActionRowBuilder().addComponents(button('adm:settings', '⚙️ Cài đặt'), button('adm:offcfg', '🎚️ Ngưỡng')))
     .addTextDisplayComponents(textDisplay('-# Chỉ quản lý dùng được các nút này.'));
   return v2Payload([container]);
 }
@@ -100,9 +94,9 @@ function missingPermissions(guild, channel) {
 function channelLine(label, id, guild) {
   if (!id) return `⚠️ ${label}: _chưa chọn_`;
   const channel = guild && guild.channels && guild.channels.cache ? guild.channels.cache.get(id) : null;
-  if (guild && !channel) return `⚠️ ${label}: <#${id}> — bot không thấy kênh này`;
+  if (guild && !channel) return `⚠️ ${label}: <#${id}>. Bot không thấy kênh này.`;
   const missing = missingPermissions(guild, channel);
-  if (missing && missing.length) return `⚠️ ${label}: <#${id}> — bot thiếu quyền: ${missing.join(', ')}`;
+  if (missing && missing.length) return `⚠️ ${label}: <#${id}>. Bot thiếu quyền: ${missing.join(', ')}`;
   return `✅ ${label}: <#${id}>`;
 }
 
@@ -145,7 +139,7 @@ function buildMailSetupView(config, note, ctx = {}) {
   if (inboxId) inbox.setDefaultChannels(inboxId);
   const lines = [
     '**📮 Hòm thư góp ý**',
-    'Thành viên gửi góp ý (có thể ẩn danh) từ bảng này; thư hiện ở kênh nhận thư để quản lý xem và trả lời.',
+    'Thành viên gửi góp ý (có thể ẩn danh) từ bảng này. Thư hiện ở kênh nhận thư để quản lý xem và trả lời.',
     config.mailChannelId ? channelLine('Kênh bảng', config.mailChannelId, ctx.guild) : '⚠️ Kênh bảng: _chưa chọn_',
     inboxId ? channelLine(`Kênh nhận thư${config.mailInboxChannelId ? '' : ' (= kênh admin)'}`, inboxId, ctx.guild) : '⚠️ Kênh nhận thư: _chưa chọn_ (và chưa có kênh admin)',
     ctx.mailReady ? `🔑 Thư ẩn danh: sẵn sàng${ctx.mailFingerprint ? ` · dấu vân tay khoá: \`${ctx.mailFingerprint}\` (so với lúc chạy mail:keygen)` : ''}` : '⚠️ Thư ẩn danh: chưa bật (chưa có config/mailbox-public.pem, chủ bot chạy `npm run mail:keygen`). Gửi kèm tên vẫn dùng được.',
@@ -163,34 +157,36 @@ function buildMailSetupView(config, note, ctx = {}) {
   };
 }
 
-// The fourth /setup screen (ctx.view === 'ev'): where new event cards go, and where managers handle events (the shortfall notice and the persistent panel).
-// An unset channel falls back to the war channels, and the line says so.
+// The fourth /setup screen (ctx.view === 'ev'): the watched channel (a manager's post there becomes an event, its card answers the post) and where
+// managers handle events (the shortfall notice and the persistent panel; unset = the admin channel, and the line says so). ctx.watchOn = false: the bot
+// logged in without the Message Content intent. (The old "card channel" eventChannelId has no picker any more: only a fallback for older events.)
 function buildEventSetupView(config, note, ctx = {}) {
-  const cardId = config.eventChannelId || config.announceChannelId;
   const adminId = config.eventAdminChannelId || config.adminChannelId;
-  const chan = new ChannelSelectMenuBuilder().setCustomId('setup:evchan').setPlaceholder('Kênh thông báo sự kiện (thẻ sự kiện đăng ở đây)').setChannelTypes(ChannelType.GuildText);
-  if (config.eventChannelId) chan.setDefaultChannels(config.eventChannelId);
   const admin = new ChannelSelectMenuBuilder().setCustomId('setup:evadmin').setPlaceholder('Kênh quản lý sự kiện (bảng quản lý, tin thiếu người)').setChannelTypes(ChannelType.GuildText);
   if (config.eventAdminChannelId) admin.setDefaultChannels(config.eventAdminChannelId);
+  const watch = new ChannelSelectMenuBuilder().setCustomId('setup:evwatch').setPlaceholder('Kênh đăng bài sự kiện (bài của quản lý ở đây được mở báo danh)').setChannelTypes(ChannelType.GuildText).setMinValues(0).setMaxValues(1);
+  if (config.eventWatchChannelId) watch.setDefaultChannels(config.eventWatchChannelId);
+  const watchLine = !config.eventWatchChannelId
+    ? '⚠️ Kênh đăng bài sự kiện: _chưa chọn_ (chưa có cách tạo sự kiện mới)'
+    : ctx.watchOn === false
+      ? `⚠️ Kênh đăng bài sự kiện: <#${config.eventWatchChannelId}>. Bot chưa đọc được bài: bật **Message Content Intent** ở Discord Developer Portal → Bot rồi khởi động lại bot.`
+      : channelLine('Kênh đăng bài sự kiện', config.eventWatchChannelId, ctx.guild);
   const lines = [
     '**🎉 Sự kiện**',
-    'Thẻ sự kiện đăng ở kênh thông báo sự kiện; quản lý tạo / sửa sự kiện bằng bảng cố định ở kênh quản lý sự kiện. Chỉ quản lý dùng được bảng.',
-    cardId ? channelLine(`Kênh thông báo sự kiện${config.eventChannelId ? '' : ' (mặc định: kênh thông báo bang chiến)'}`, cardId, ctx.guild) : '⚠️ Kênh thông báo sự kiện: _chưa chọn_ (và chưa có kênh thông báo bang chiến)',
+    '• Quản lý đăng bài sự kiện ở kênh đăng bài: bot trả lời ngay dưới bài bằng thẻ điểm danh (✅ / ❌ và số người đã tick). Bài có ghi giờ thì bot tự nhắc và tự chốt theo giờ đó; không ghi giờ thì quản lý tự bấm chốt.',
+    '• Bảng quản lý ở kênh quản lý sự kiện: xem, sửa, chốt, huỷ, nhắc các sự kiện đang mở.',
+    watchLine,
     adminId ? channelLine(`Kênh quản lý sự kiện${config.eventAdminChannelId ? '' : ' (mặc định: kênh admin)'}`, adminId, ctx.guild) : '⚠️ Kênh quản lý sự kiện: _chưa chọn_ (và chưa có kênh admin)',
     config.eventPanelMessageId ? '✅ Bảng quản lý đã đăng. Bấm nút bên dưới để làm mới (hoặc đăng lại nếu bị xoá).' : 'Chưa đăng bảng quản lý.',
-    config.eventDocId
-      ? `📄 Google Doc: [mở Doc](https://docs.google.com/document/d/${config.eventDocId}/edit) · bot tự ghi lại sau mỗi thay đổi (~1 phút)${ctx.docStatus && ctx.docStatus.error ? `
-⚠️ Lần ghi gần nhất lỗi: ${ctx.docStatus.error}` : ctx.docStatus && ctx.docStatus.at ? ` · lần cuối ${discordTs(ctx.docStatus.at, 'R')}` : ''}`
-      : '📄 Google Doc: _chưa nối_ (bấm 📄 Google Doc để dán link)',
   ];
   if (note) lines.push('', note);
   return {
     content: lines.join('\n'),
     allowedMentions: { parse: [] },
     components: [
-      new ActionRowBuilder().addComponents(chan),
+      new ActionRowBuilder().addComponents(watch),
       new ActionRowBuilder().addComponents(admin),
-      new ActionRowBuilder().addComponents(button('setup:evpost', '📌 Đăng / làm mới bảng quản lý sự kiện', ButtonStyle.Success, !adminId), button('setup:evdoc', '📄 Google Doc'), button('setup:main', '↩ Quay lại')),
+      new ActionRowBuilder().addComponents(button('setup:evpost', '📌 Đăng / làm mới bảng quản lý sự kiện', ButtonStyle.Success, !adminId), button('setup:main', '↩ Quay lại')),
     ],
   };
 }
@@ -203,11 +199,17 @@ function buildGateSetupView(config, note, ctx = {}) {
   const admin = new ChannelSelectMenuBuilder().setCustomId('setup:gateadmin').setPlaceholder('Kênh nhận yêu cầu vào bang (mặc định = kênh admin)').setChannelTypes(ChannelType.GuildText);
   if (config.gateAdminChannelId) admin.setDefaultChannels(config.gateAdminChannelId);
   else if (config.adminChannelId) admin.setDefaultChannels(config.adminChannelId);
-  const stranger = new RoleSelectMenuBuilder().setCustomId('setup:gatestranger').setPlaceholder('Role người lạ (gán khi vào server, gỡ khi được duyệt) — để trống = không dùng').setMinValues(0).setMaxValues(1);
+  const stranger = new RoleSelectMenuBuilder().setCustomId('setup:gatestranger').setPlaceholder('Role người lạ (gán khi vào server, gỡ khi được duyệt). Để trống = không dùng').setMinValues(0).setMaxValues(1);
   if (config.strangerRoleId) stranger.setDefaultRoles(config.strangerRoleId);
+  const guest = new RoleSelectMenuBuilder().setCustomId('setup:gateguestrole').setPlaceholder('Role khách (người bấm 🤝 Vào làm khách tự nhận). Để trống = không có nút').setMinValues(0).setMaxValues(1);
+  if (config.guestRoleId) guest.setDefaultRoles(config.guestRoleId);
   const lines = [
     '**🚪 Cổng vào người mới**',
-    'Người mới chỉ thấy kênh cổng vào (bạn tự chỉnh quyền kênh, bot không đụng). Bấm ⚔️ Thành viên bang → chọn nhân vật: tên có trong danh sách game thì bot tự duyệt (cấp role thành viên + role phái, quản lý nhận thẻ có nút ↩️ Thu hồi); tên tự gõ thì chờ quản lý duyệt.',
+    '• Người mới chỉ thấy kênh cổng vào. Quyền kênh bạn tự chỉnh, bot không đụng.',
+    '• Họ bấm ⚔️ Xin vào bang rồi nhập tên nhân vật.',
+    '• Tên có trong danh sách game: bot tự duyệt, cấp role thành viên + role phái. Quản lý nhận thẻ có nút ↩️ Thu hồi.',
+    '• Tên tự gõ: chờ quản lý duyệt.',
+    config.guestRoleId ? `🤝 Vào làm khách: **BẬT** (ai bấm cũng tự nhận role <@&${config.guestRoleId}>, không cần duyệt). Bấm 📌 để bảng cổng vào hiện nút.` : '🤝 Vào làm khách: **TẮT** (chọn role khách bên dưới để bật)',
     config.gateAutoApprove !== false ? '🤖 Tự duyệt: **BẬT** (tên có trong danh sách game vào ngay)' : '✋ Tự duyệt: **TẮT** (mọi yêu cầu chờ quản lý duyệt)',
     isOn(config, 'gate') ? '🟢 Cổng đang **BẬT**' : '⚪ Cổng đang **TẮT** (bảng vẫn dùng được khi đã đăng, nhưng nút báo cổng đang tắt; bật lại ở 🧩 Tính năng)',
     config.gateChannelId ? channelLine('Kênh cổng vào', config.gateChannelId, ctx.guild) : '⚠️ Kênh cổng vào: _chưa chọn_',
@@ -226,6 +228,7 @@ function buildGateSetupView(config, note, ctx = {}) {
       new ActionRowBuilder().addComponents(gateChan),
       new ActionRowBuilder().addComponents(admin),
       new ActionRowBuilder().addComponents(stranger),
+      new ActionRowBuilder().addComponents(guest),
       new ActionRowBuilder().addComponents(
         button('setup:gatewelcome', '✏️ Lời chào'),
         button('setup:gateauto', config.gateAutoApprove !== false ? '✋ Tắt tự duyệt' : '🤖 Bật tự duyệt'),
@@ -248,7 +251,7 @@ function buildFeaturesSetupView(config, note) {
   const lines = [
     '**🧩 Tính năng**',
     'Bật những gì bang bạn dùng, tắt phần còn lại: nút, nhắc và thông báo của tính năng tắt sẽ ẩn / ngừng (dữ liệu cũ vẫn còn).',
-    'Luôn bật: đăng ký bang chiến, 🎯 Vai trò, phái, 📋 danh sách, 👥 chưa đăng ký + nhắc, 📢 công bố, 🎮 liên kết tên + thành viên game, 📊 Google Sheet, 👥 quân số.',
+    'Luôn bật: đăng ký bang chiến, 🎯 Vai trò, phái, 📋 danh sách, 👥 chưa đăng ký + nhắc, 📢 công bố, 🎮 liên kết tên + thành viên game, 📊 Báo cáo, 👥 quân số.',
     `Đang bật: ${enabledLine(config)}`,
   ];
   if (note) lines.push('', note);
@@ -268,7 +271,7 @@ function buildAdvancedSetupView(config, note) {
   if (isOn(config, 'voiceHang')) row.addComponents(button('setup:voiceview', '🎧 Treo voice'));
   const lines = [
     '**⚙️ Nâng cao**',
-    'Chỉ cần khi muốn kênh riêng cho từng bảng; 📌 Đăng tất cả đã dùng kênh mặc định (kênh thông báo / kênh admin).',
+    'Chỉ cần khi muốn kênh riêng cho từng bảng. 📌 Đăng tất cả đã dùng kênh mặc định (kênh thông báo / kênh admin).',
     'Muốn thêm 📮 / 🎉 / 🚪 / 🎧 ở đây: bật ở 🧩 Tính năng trước.',
   ];
   if (note) lines.push('', note);
@@ -340,7 +343,7 @@ function buildSetupView(config, note, ctx = {}) {
     channelLine('Kênh thông báo', config.announceChannelId, ctx.guild),
     channelLine('Kênh admin', config.adminChannelId, ctx.guild),
     `✅ Role quản lý: ${config.adminRoleIds.length ? config.adminRoleIds.map((id) => `<@&${id}>`).join(' ') : '_chỉ người có quyền Quản lý máy chủ_'}`,
-    ...(botRoles.length ? [`⚠️ Role quản lý là role của bot: ${botRoles.map((id) => `<@&${id}>`).join(' ')} — hãy chọn role gán cho người`] : []),
+    ...(botRoles.length ? [`⚠️ Role quản lý là role của bot: ${botRoles.map((id) => `<@&${id}>`).join(' ')}. Hãy chọn role gán cho người.`] : []),
     config.memberRoleId
       ? ctx.memberCount === 0
         ? `⚠️ Role thành viên chưa có ai: <@&${config.memberRoleId}> (0 người)`
@@ -368,4 +371,4 @@ function buildSetupView(config, note, ctx = {}) {
   };
 }
 
-module.exports = { buildPanel, buildSetupView, missingPermissions, CHANNEL_PERMISSIONS };
+module.exports = { buildPanel, buildSetupView, missingPermissions };

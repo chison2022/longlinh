@@ -30,6 +30,3 @@ BẢO MẬT: file LongLinh-Setup.exe chứa mật khẩu/token của bot (đã m
 đừng gửi cho người lạ, đừng để trên thư mục chia sẻ, xoá khỏi USB sau khi cài xong. File cấu hình .env trong thư mục cài đặt
 chỉ quản trị viên đọc được.
 
-GOOGLE SHEET (tuỳ chọn): file khoá service account google-key.json (đặt cạnh LongLinh.exe, hoặc đặt biến GOOGLE_KEY_FILE trong .env) là khoá bí mật như .env.
-Bộ cài tự khoá quyền file này. Nếu tự chép khoá vào thư mục cài đặt, hãy khoá quyền file (chỉ Administrators/SYSTEM/LocalService) như .env,
-đừng để người dùng thường đọc được. Sau đó chia sẻ Google Sheet cho email trong khoá với quyền Editor.

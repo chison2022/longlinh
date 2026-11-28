@@ -57,16 +57,16 @@ function orderedClasses(regs, classes) {
   return [...classes, ...extra];
 }
 
-// Counts per status plus per-class join/reserve counts (classes with 0 are skipped).
+// Counts per status plus per-class join counts (classes with 0 are skipped).
 function summarize(regs, classes = []) {
-  const totals = { join: 0, reserve: 0, absent: 0 };
+  const totals = { join: 0, absent: 0 };
   const per = new Map();
   const canon = makeCanon(classes);
   for (const r of regs) {
     totals[r.status] = (totals[r.status] || 0) + 1;
     if (r.status === 'absent') continue;
     const k = r.className ? canon(r.className) : UNKNOWN_CLASS;
-    const c = per.get(k) || { join: 0, reserve: 0 };
+    const c = per.get(k) || { join: 0 };
     c[r.status] += 1;
     per.set(k, c);
   }
@@ -83,7 +83,7 @@ function groupNamesByClass(regs, classes = []) {
   for (const r of regs) {
     if (r.status === 'absent') continue;
     const k = r.className ? canon(r.className) : UNKNOWN_CLASS;
-    if (!groups.has(k)) groups.set(k, { className: k, join: [], reserve: [] });
+    if (!groups.has(k)) groups.set(k, { className: k, join: [] });
     groups.get(k)[r.status].push(r.displayName || r.discordId);
   }
   return orderedClasses(regs, classes)
@@ -113,11 +113,12 @@ function listRegistrations(eventId) {
   return db.q(`${REG_SQL} where r.war_id = $1 order by r.created_at, m.discord_id`, [String(eventId)]);
 }
 
-// Removes the "join" registrations of these people for one war (a manager's "Gỡ báo danh"); an absent answer stays. -> the Discord ids removed
-async function removeRegistrations(eventId, discordIds) {
+// Removes the "join" registrations of these people for one war (a manager's "Gỡ báo danh"); an absent answer stays unless
+// `withAbsent` (someone who left the Discord server is taken out of every list). -> the Discord ids removed
+async function removeRegistrations(eventId, discordIds, { withAbsent = false } = {}) {
   if (!db.isId(String(eventId)) || !(discordIds || []).length) return [];
   const rows = await db.q(
-    `delete from registrations r using discord_members m where r.member_id = m.id and r.war_id = $1 and m.discord_id = any($2) and r.status <> 'absent' returning m.discord_id`,
+    `delete from registrations r using discord_members m where r.member_id = m.id and r.war_id = $1 and m.discord_id = any($2)${withAbsent ? '' : ` and r.status <> 'absent'`} returning m.discord_id`,
     [String(eventId), [...discordIds]]
   );
   return rows.map((r) => r.discord_id);

@@ -1,5 +1,5 @@
 // "Quân số": official / apprentice count from the roster ranks (accent-insensitive "Học Việc"), the dashboard lines, the config field and the
-// "⚙️ Ngưỡng" form (adm:offcfgModal keeps working), and the "sheet connected" reply listing every bot-owned tab. DB / Discord stubbed.
+// "⚙️ Ngưỡng" form (adm:offcfgModal keeps working). DB / Discord stubbed.
 const { describe, it, afterEach, mock } = require('node:test');
 const assert = require('node:assert/strict');
 const { PermissionsBitField, PermissionFlagsBits } = require('discord.js');
@@ -8,7 +8,6 @@ const { assertV2Message, assertModal } = require('./discordLimits');
 
 const guildConfigService = require('../src/services/guildConfigService');
 const refresher = require('../src/bot/refresher');
-const sheetSync = require('../src/bot/sheetSync');
 let config;
 let savedPatch;
 let panelRefreshes = 0;
@@ -17,17 +16,13 @@ guildConfigService.updateConfig = async (guildId, patch) => ((savedPatch = [guil
 refresher.schedulePanelRefresh = () => {
   panelRefreshes += 1;
 };
-sheetSync.scheduleSync = () => {};
 
-const gateway = require('../src/services/sheets/gateway');
 const hc = require('../src/services/headcountService');
 const defaults = require('../config/defaults');
 const adminHandler = require('../src/bot/interactions/admin');
 const { buildPanel } = require('../src/bot/ui/panel');
-const { buildSheetView } = require('../src/bot/ui/sheetView');
 const { buildOffWarnModal } = require('../src/bot/ui/settingsModal');
-const feed = require('../src/services/sheets/feed');
-const { createFakeSheets } = require('./fakeSheets');
+const feed = require('../src/services/reportFeed');
 
 const GUILD = '800000000000000013';
 const MANAGE = new PermissionsBitField(PermissionFlagsBits.ManageGuild);
@@ -65,9 +60,9 @@ describe('the dashboard line', () => {
     assert.deepEqual(hc.headcountLines(null, 50), []);
     assert.ok(!assertV2Message(buildPanel({ headcount: null })).text.includes('Chính thức'));
   });
-  it('shown in the 👥 member section of the dashboard, before the sheet line, with the configured target', () => {
+  it('shown in the 👥 member section of the dashboard, with the configured target', () => {
     const text = assertV2Message(buildPanel({ headcount: { official: 44, apprentice: 7 }, rosterTarget: 55, game: { count: 51, at: new Date() } })).text;
-    assert.match(text, /👥 Chính thức 44\/60 · Học Việc 7\/20 · mục tiêu 55\n⚠️ Dưới mục tiêu: nên mở tuyển\n📊 Sheet/);
+    assert.match(text, /👥 Chính thức 44\/60 · Học Việc 7\/20 · mục tiêu 55\n⚠️ Dưới mục tiêu: nên mở tuyển/);
     assert.match(assertV2Message(buildPanel({ headcount: { official: 44, apprentice: 7 } })).text, /mục tiêu 50/, 'default target');
   });
   it('constants: caps 60 / 20, default target 50', () => {
@@ -167,29 +162,3 @@ describe('the ⚙️ Ngưỡng form (adm:offcfg / adm:offcfgModal)', () => {
   });
 });
 
-describe('sheet connected message and the 📊 view list every bot-owned tab', () => {
-  it('adm:sheetModal reply names all tabs of feed.ALL_TABS', async () => {
-    gateway.setClient(createFakeSheets({ title: 'Bang hội' }));
-    config = { ...guildConfigService.defaultConfig(GUILD), sheetId: null };
-    const fields = { sheetId: '1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789_-abcde' };
-    const log = [];
-    const i = {
-      guildId: GUILD,
-      guild: { id: GUILD },
-      client: {},
-      user: { id: sid(900) },
-      member: { roles: [], permissions: MANAGE },
-      memberPermissions: MANAGE,
-      fields: { getTextInputValue: (k) => fields[k] ?? '' },
-      deferReply: async () => {},
-      editReply: async (o) => log.push(o),
-    };
-    await adminHandler.handle(i, ['adm', 'sheetModal']);
-    const reply = log.pop();
-    assert.ok(feed.ALL_TABS.every((tab) => String(reply).includes(tab)));
-  });
-  it('the 📊 view lists them too', () => {
-    const text = buildSheetView({ configured: false, hasKey: true, email: 'bot@x.iam' }).content;
-    for (const tab of feed.ALL_TABS) assert.ok(text.includes(tab), tab);
-  });
-});

@@ -6,16 +6,13 @@ const gameRoster = require('../src/services/gameRosterService');
 const departure = require('../src/services/departureService');
 const guildConfigService = require('../src/services/guildConfigService');
 const refresher = require('../src/bot/refresher');
-const sheetSync = require('../src/bot/sheetSync');
 const { clearMemberCache } = require('../src/bot/memberCache');
 const { sid, vn } = require('./helpers');
 
 let config;
 guildConfigService.getConfigOrDefault = async () => config;
 const panelRefreshed = [];
-const synced = [];
 refresher.schedulePanelRefresh = (...a) => panelRefreshed.push(a);
-sheetSync.scheduleSync = (...a) => synced.push(a);
 const adminHandler = require('../src/bot/interactions/admin');
 const { buildDepartNotice, MAX_LINES } = require('../src/bot/ui/departNotice');
 
@@ -100,6 +97,14 @@ describe('buildDepartNotice', () => {
     assert.ok(!allText(build(people(3))).includes('adm:depreg'));
   });
 
+  it('people the bot took out of the open wars are listed in their own section, without a button', () => {
+    const payload = buildDepartNotice({ rosterId: 'abc123', importedAt: vn(2026, 10, 8, 12), departed: people(3), removed: [sid(1), sid(3)] });
+    const text = allText(payload);
+    assert.match(text, /Đã tự gỡ khỏi bang chiến đang mở\*\* \(2\): <@100000000000000001>, <@100000000000000003>/);
+    assert.ok(!text.includes('adm:depreg'));
+    assert.ok(!allText(build(people(3))).includes('Đã tự gỡ'));
+  });
+
   it('V2 container, warning accent, no mentions allowed, the wanted texts and the two buttons', () => {
     const payload = build(people(3));
     assert.equal(payload.flags & MessageFlags.IsComponentsV2, MessageFlags.IsComponentsV2);
@@ -154,7 +159,6 @@ describe('adm:depok / adm:depunlink', () => {
     clearMemberCache();
     config = { ...guildConfigService.defaultConfig(GUILD) };
     panelRefreshed.length = 0;
-    synced.length = 0;
     removed = [];
     latest = R2;
     fetchFails = false;
@@ -172,7 +176,7 @@ describe('adm:depok / adm:depunlink', () => {
     mock.method(console, 'warn', () => {});
   });
 
-  function interaction({ admin = true, message } = {}) {
+  function interaction({ admin = true, message, values } = {}) {
     const log = [];
     const perms = admin ? MANAGE : NOBODY;
     const guild = { id: GUILD, memberCount: members.size, members: { cache: members, fetch: async () => { if (fetchFails) throw new Error('timeout'); return members; } } };
@@ -182,6 +186,7 @@ describe('adm:depok / adm:depunlink', () => {
       client: {},
       user: { id: sid(900) },
       message,
+      values,
       member: { roles: [], permissions: perms },
       memberPermissions: perms,
       deferReply: async () => log.push(['deferReply']),
@@ -227,7 +232,6 @@ describe('adm:depok / adm:depunlink', () => {
     await adminHandler.handle(i, ['adm', 'depunlink', R1._id]);
     assert.deepEqual(removed, [[GUILD, [sid(2), sid(5)]]]);
     assert.match(last(log, 'editReply'), /Đã gỡ liên kết tên game của 2 người/);
-    assert.equal(synced.length, 1, 'the sheet sync is scheduled');
     assert.equal(panelRefreshed.length, 1);
   });
   it('adm:depunlink: nobody left to unlink -> says so and changes nothing', async () => {
@@ -236,7 +240,6 @@ describe('adm:depok / adm:depunlink', () => {
     await adminHandler.handle(i, ['adm', 'depunlink', R1._id]);
     assert.equal(removed.length, 0);
     assert.match(last(log, 'editReply'), /Không còn ai cần gỡ/);
-    assert.equal(synced.length, 0);
   });
   it('adm:depunlink: a notice whose import no longer exists is refused', async () => {
     const { i, log } = interaction();
@@ -271,5 +274,189 @@ describe('adm:depok / adm:depunlink', () => {
     await adminHandler.handle(i, ['adm', 'depunlink', R1._id]);
     assert.deepEqual(removed, [[GUILD, [sid(2), sid(5)]]]);
     assert.match(last(log, 'editReply'), /Không tải đủ danh sách/);
+  });
+
+  // ---- adm:depmerge ----
+  const R3 = { _id: 'c'.repeat(24), importedAt: vn(2026, 10, 10, 12), members: [{ name: 'Kelo' }, { name: 'Bạch Phàm TD' }, { name: 'Teru', gameUid: '12628403502' }] };
+  const BOTH = [sid(2), sid(3)];
+  const mergeSetup = () => {
+    latest = R3;
+    linked = [link(1, 'Kelo'), link(2, 'Bạch Phàm', 'selfFree'), link(3, '12628403502', 'selfFree')];
+    notice = { rosterId: R3._id, ids: [], more: 0, at: vn(2026, 10, 10, 12, 30), merge: [{ id: sid(2), from: 'Bạch Phàm', name: 'Bạch Phàm TD' }, { id: sid(3), from: '12628403502', name: 'Teru' }] };
+    members = new Collection([1, 2, 3, 9].map((n) => [sid(n), person(n)]));
+    mock.method(gameRoster, 'loadMappings', async () => new Map());
+    const calls = { mappings: [], uids: [], released: [] };
+    mock.method(gameRoster, 'setMappings', async (g, pairs) => calls.mappings.push(pairs));
+    mock.method(gameRoster, 'setGameUid', async (g, name, uid) => {
+      calls.uids.push([name, uid]);
+      return { name, uid };
+    });
+    mock.method(departure, 'linkedUids', async () => new Map([[sid(2), { uid: '2007103503', characterId: 283 }], [sid(3), { uid: '777777', characterId: 284 }]]));
+    mock.method(departure, 'releaseDepartedUid', async (g, id) => calls.released.push(id));
+    return calls;
+  };
+  it('adm:depmerge: only an admin', async () => {
+    const calls = mergeSetup();
+    const { i, log } = interaction({ admin: false, values: BOTH });
+    await adminHandler.handle(i, ['adm', 'depmerge', R3._id]);
+    assert.deepEqual(calls.mappings, []);
+    assert.match(last(log, 'editReply'), /không có quyền/);
+  });
+  it('adm:depmerge: links the listed people to the roster name; the ID they had moves along unless the roster character has one', async () => {
+    const calls = mergeSetup();
+    const { i, log } = interaction({ values: BOTH });
+    await adminHandler.handle(i, ['adm', 'depmerge', R3._id]);
+    assert.deepEqual(calls.released, [283], 'the name they left gives its ID back first');
+    assert.deepEqual(calls.mappings, [[{ discordId: sid(2), gameName: 'Bạch Phàm TD' }, { discordId: sid(3), gameName: 'Teru' }]]);
+    assert.deepEqual(calls.uids, [['Bạch Phàm TD', '2007103503']], 'Teru already has an ID: left alone');
+    const reply = last(log, 'editReply');
+    assert.match(reply.content, /Đã ghép 2 người/);
+    assert.deepEqual(reply.allowedMentions, { parse: [] });
+    assert.equal(panelRefreshed.length, 1);
+  });
+  it('adm:depmerge: a pair handled since (name taken by somebody, or the person holds another name now) is skipped', async () => {
+    const calls = mergeSetup();
+    linked = [link(1, 'Kelo'), link(2, 'Tên Khác'), link(3, '12628403502', 'selfFree'), link(9, 'Teru')];
+    const { i, log } = interaction({ values: BOTH });
+    await adminHandler.handle(i, ['adm', 'depmerge', R3._id]);
+    assert.deepEqual(calls.mappings, []);
+    assert.match(last(log, 'editReply'), /Không còn ai cần ghép/);
+  });
+  it('adm:depmerge: an ID that cannot move is reported, the link is still made; an old notice is refused', async () => {
+    const calls = mergeSetup();
+    mock.method(gameRoster, 'setGameUid', async () => ({ error: 'ID này thuộc nhân vật khác' }));
+    const a = interaction({ values: BOTH });
+    await adminHandler.handle(a.i, ['adm', 'depmerge', R3._id]);
+    assert.equal(calls.mappings.length, 1);
+    assert.match(last(a.log, 'editReply').content, /ID 2007103503 chưa chuyển sang \*\*Bạch Phàm TD\*\*: ID này thuộc nhân vật khác/);
+    const b = interaction({ values: BOTH });
+    await adminHandler.handle(b.i, ['adm', 'depmerge', R1._id]);
+    assert.equal(calls.mappings.length, 1);
+    assert.match(last(b.log, 'editReply'), /đã cũ/);
+  });
+  it('adm:depmerge: only the people PICKED in the menu are linked', async () => {
+    const calls = mergeSetup();
+    const { i, log } = interaction({ values: [sid(3)] });
+    await adminHandler.handle(i, ['adm', 'depmerge', R3._id]);
+    assert.deepEqual(calls.mappings, [[{ discordId: sid(3), gameName: 'Teru' }]]);
+    assert.match(last(log, 'editReply').content, /Đã ghép 1 người/);
+  });
+  it('adm:depmerge: a name the automatic match gives to another member is not taken; an old name that is back in the roster is left alone', async () => {
+    const calls = mergeSetup();
+    members = new Collection([[sid(2), person(2)], [sid(3), person(3)], [sid(9), { ...person(9), displayName: 'Bạch Phàm TD' }]]);
+    const a = interaction({ values: [sid(2)] });
+    await adminHandler.handle(a.i, ['adm', 'depmerge', R3._id]);
+    assert.deepEqual(calls.mappings, [], 'member 9 is matched to that name by their Discord name');
+    members = new Collection([1, 2, 3].map((n) => [sid(n), person(n)]));
+    latest = { ...R3, members: [...R3.members, { name: 'Bạch Phàm' }] };
+    const b = interaction({ values: [sid(2)] });
+    await adminHandler.handle(b.i, ['adm', 'depmerge', R3._id]);
+    assert.deepEqual(calls.mappings, [], 'the name the notice called gone is in the roster again');
+  });
+  it('adm:depmerge: a newer import than the notice, or an incomplete member list, changes nothing', async () => {
+    const calls = mergeSetup();
+    latest = { ...R3, _id: 'd'.repeat(24) };
+    const a = interaction({ values: BOTH });
+    await adminHandler.handle(a.i, ['adm', 'depmerge', R3._id]);
+    assert.match(last(a.log, 'editReply'), /đã cũ/);
+    latest = R3;
+    fetchFails = true;
+    const b = interaction({ values: BOTH });
+    await adminHandler.handle(b.i, ['adm', 'depmerge', R3._id]);
+    assert.match(last(b.log, 'editReply'), /Không tải đủ danh sách/);
+    assert.deepEqual(calls.mappings, []);
+  });
+});
+
+describe('mergeHints: a "departed" name next to an unclaimed roster name', () => {
+  const { mergeHints } = departure;
+  const gone = (n, gameName) => ({ discordId: sid(n), gameName, source: 'selfFree' });
+  it('a typed name the roster shows with a suffix, and a longer spelling of it', () => {
+    const linkedNow = [link(1, 'Kelo'), link(2, 'Bạch Phàm'), link(3, 'Hugo Vlad')];
+    const hints = mergeHints([gone(2, 'Bạch Phàm'), gone(3, 'Hugo Vlad')], roster('Kelo', 'Bạch Phàm TD', 'Hugo Vladimir'), linkedNow);
+    assert.deepEqual([...hints], [[sid(2), { from: 'Bạch Phàm', name: 'Bạch Phàm TD' }], [sid(3), { from: 'Hugo Vlad', name: 'Hugo Vladimir' }]]);
+  });
+  it('an in-game ID typed as the name finds the character with that ID', () => {
+    const hints = mergeHints([gone(2, '12628403502')], [{ name: 'Teru', gameUid: '12628403502' }, { name: 'Khác', gameUid: '999999' }], [link(2, '12628403502')]);
+    assert.deepEqual(hints.get(sid(2)), { from: '12628403502', name: 'Teru' });
+  });
+  it('a roster name somebody is linked to is never offered; a different name gives no hint', () => {
+    assert.equal(mergeHints([gone(2, 'Bạch Phàm')], roster('Bạch Phàm TD'), [link(2, 'Bạch Phàm'), link(7, 'bach pham td')]).size, 0);
+    assert.equal(mergeHints([gone(2, 'Đã Rời Hẳn')], roster('Kelo', 'Người Mới'), [link(2, 'Đã Rời Hẳn')]).size, 0);
+    assert.equal(mergeHints([gone(2, 'Lan')], roster('Thanh Lan Hương'), [link(2, 'Lan')]).size, 0, 'a short name inside a long one is not enough');
+    assert.equal(mergeHints([gone(2, 'Ken')], roster('Kenzo1'), [link(2, 'Ken')]).size, 0, 'half of a longer name is not enough either');
+    assert.equal(mergeHints([gone(2, 'Hắc Long')], roster('Hắc Lang'), [link(2, 'Hắc Long')]).size, 0, 'a look-alike is not the same name with something added');
+  });
+  it('a roster name the automatic match gives to somebody else is not offered; to the person themself it is', () => {
+    const auto = new Map([[gameRoster.nameKey('Bạch Phàm TD'), sid(9)]]);
+    assert.equal(mergeHints([gone(2, 'Bạch Phàm')], roster('Bạch Phàm TD'), [link(2, 'Bạch Phàm')], auto).size, 0);
+    const own = new Map([[gameRoster.nameKey('Bạch Phàm TD'), sid(2)]]);
+    assert.equal(mergeHints([gone(2, 'Bạch Phàm')], roster('Bạch Phàm TD'), [link(2, 'Bạch Phàm')], own).size, 1);
+  });
+  it('one roster name goes to one person only: the closest', () => {
+    const hints = mergeHints([gone(2, 'Bạch Phà'), gone(3, 'Bạch Phàm T')], roster('Bạch Phàm TD'), [link(2, 'Bạch Phà'), link(3, 'Bạch Phàm T')]);
+    assert.deepEqual([...hints.keys()], [sid(3)]);
+  });
+});
+
+describe('buildDepartNotice with "có thể chỉ khác tên"', () => {
+  const maybe = [{ id: sid(7), from: 'Bạch Phàm', name: 'Bạch Phàm TD' }];
+  const json = (p) => JSON.stringify(p.components.map((c) => c.toJSON()));
+  it('lists the pair in its own section with a 🔀 button; the people are not among the departed lines', () => {
+    const text = json(buildDepartNotice({ rosterId: 'abc123', importedAt: vn(2026, 10, 8, 12), departed: [{ discordId: sid(2), gameName: 'Gone1', source: 'admin' }], maybe }));
+    assert.ok(text.includes('Có thể chỉ khác tên') && text.includes('Bạch Phàm TD'));
+    assert.ok(text.includes('adm:depmerge:abc123') && text.includes('adm:depunlink:abc123'));
+    assert.ok(text.includes('Bạch Phàm → Bạch Phàm TD') && text.includes(sid(7)), 'a select option per person, the Discord id as its value');
+    assert.ok(text.includes('(2 người)'));
+  });
+  it('only such people: no empty list, no unlink button', () => {
+    const text = json(buildDepartNotice({ rosterId: 'abc123', importedAt: vn(2026, 10, 8, 12), departed: [], maybe }));
+    assert.ok(text.includes('adm:depmerge:abc123') && text.includes('adm:depok:abc123'));
+    assert.ok(!text.includes('adm:depunlink'));
+  });
+  it('nobody of that kind: the notice is the one it always was', () => {
+    assert.ok(!json(buildDepartNotice({ rosterId: 'abc123', importedAt: vn(2026, 10, 8, 12), departed: [{ discordId: sid(2), gameName: 'Gone1', source: 'admin' }] })).includes('depmerge'));
+  });
+});
+
+describe('renameHints: a wholly new name found from the numbers of the previous roster', () => {
+  const { renameHints } = departure;
+  const gone = (n, gameName) => ({ discordId: sid(n), gameName, source: 'admin' });
+  const m = (name, className, daysInGuild) => ({ name, className, daysInGuild });
+  // the 20/11 -> 25/11 import of Thiên Các: four people renamed in game, Phượng Hậu really left
+  const before = [m('Teru', 'Toái Mộng', 20), m('Dạ Tiểu Mộng', 'Toái Mộng', 25), m('Bánh Ngọt', 'Tố Vấn', 25), m('Bạch Ly Vũ', 'Tố Vấn', 21), m('BoaBoo', 'Huyết Hà', 25), m('ZALO', 'Thiết Y', 18), m('Phượng Hậu', 'Tố Vấn', 12), m('Thiên Khảii', 'Tố Vấn', 22)];
+  const after = [m('Teru', 'Toái Mộng', 25), m('Dạ Tiểu Mộng', 'Toái Mộng', 30), m('Tomás', 'Tố Vấn', 30), m('BNAT', 'Tố Vấn', 26), m('Boaás', 'Huyết Hà', 30), m('Felkin', 'Thiết Y', 23), m('Thiên Khảii', 'Tố Vấn', 27), m('Vân Nhược Ly', 'Tố Vấn', 3)];
+  const departed = [gone(1, 'Bánh Ngọt'), gone(2, 'Bạch Ly Vũ'), gone(3, 'BoaBoo'), gone(4, 'ZALO'), gone(5, 'Phượng Hậu')];
+  it('pairs each renamed person with the newcomer whose class and days continue the old count; a real departure gets nothing', () => {
+    const hints = renameHints(departed, after, before, [link(9, 'Teru')]);
+    assert.deepEqual(Object.fromEntries([...hints].map(([id, h]) => [id, h.name])), { [sid(1)]: 'Tomás', [sid(2)]: 'BNAT', [sid(3)]: 'Boaás', [sid(4)]: 'Felkin' });
+    assert.equal(hints.has(sid(5)), false);
+  });
+  it('two candidates of the same class and days give no hint (never a guess between two people)', () => {
+    const hints = renameHints([gone(1, 'Bánh Ngọt')], [...after, m('Tomás 2', 'Tố Vấn', 31)], before);
+    assert.equal(hints.has(sid(1)), false);
+  });
+  it('a newcomer somebody else is linked to is not offered; no previous roster or no days gives nothing', () => {
+    assert.equal(renameHints([gone(1, 'Bánh Ngọt')], after, before, [link(7, 'Tomás')]).has(sid(1)), false);
+    assert.equal(renameHints(departed, after, null).size, 0);
+    assert.equal(renameHints([gone(1, 'Bánh Ngọt')], after.map((g) => ({ ...g, daysInGuild: null })), before).size, 0);
+  });
+  it('two departed people pointing at the same newcomer: neither gets it', () => {
+    const hints = renameHints([gone(1, 'Bánh Ngọt'), gone(6, 'Song Sinh')], after, [...before, m('Song Sinh', 'Tố Vấn', 25)]);
+    assert.equal(hints.size, 0);
+  });
+});
+
+
+describe('renameHints with the bot data: the previous roster rows carry today numbers', () => {
+  const { renameHints } = departure;
+  const m = (name, className, daysInGuild) => ({ name, className, daysInGuild });
+  it('the days between the imports come from elapsedDays (6 days of import gap, the game counted 5)', () => {
+    // gameRoster.previous() returns the current rows: the people still here show today's days, only the departed row keeps its old count
+    const prevRows = [m('Teru', 'Toái Mộng', 25), m('Bánh Ngọt', 'Tố Vấn', 25)];
+    const now = [m('Teru', 'Toái Mộng', 25), m('Tomás', 'Tố Vấn', 30)];
+    const gone = [{ discordId: sid(1), gameName: 'Bánh Ngọt', source: 'admin' }];
+    assert.equal(renameHints(gone, now, prevRows).size, 0, 'the median of today-vs-today is 0: no hint without elapsedDays');
+    assert.equal(renameHints(gone, now, prevRows, [], new Map(), { elapsedDays: 6 }).get(sid(1)).name, 'Tomás');
   });
 });

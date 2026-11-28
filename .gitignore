@@ -11,6 +11,11 @@ LongLinh-mailbox-private.pem
 .claude/
 docs/shots/
 docs/test-data/
+docs/demo/
 docs/LUONG-BOT.md
 certs/
 tmp-upload/
+
+# Activity client bundle (built by npm run activity:build)
+activity/public/app.js
+.neon
