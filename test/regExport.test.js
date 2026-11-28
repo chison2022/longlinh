@@ -8,7 +8,7 @@ const db = require('../src/db');
 const reg = require('../src/services/registrationService');
 const { buildExportData, buildHtml, fileNameOf, loadTemplate, NO_GAME_NAME } = require('../src/services/regExport');
 const { onExport, replyText, TEXTS } = require('../src/bot/interactions/regExport');
-const { seedWar, G } = require('./lineupFixture');
+const { seedWar, G } = require('./warFixture');
 const { sid } = require('./helpers');
 
 const LAYOUT = { groupCount: 2, partiesPerGroup: 5, partySize: 6 };

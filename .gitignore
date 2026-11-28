@@ -9,6 +9,7 @@ LongLinh-mailbox-private.pem
 
 # local only: real servers, members and setup (screenshots, test roster, ops notes), assistant files, the DB's CA cert
 .claude/
+.agents/
 docs/shots/
 docs/test-data/
 docs/demo/
@@ -16,6 +17,4 @@ docs/LUONG-BOT.md
 certs/
 tmp-upload/
 
-# Activity client bundle (built by npm run activity:build)
-activity/public/app.js
 .neon

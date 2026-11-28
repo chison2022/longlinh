@@ -8,7 +8,6 @@ const { layoutOf } = require('../../services/teamService');
 const { parseLocalDateTime, formatLocalDateTime, formatDayTime, discordTs } = require('../../utils/time');
 const { isAdmin } = require('../permissions');
 const { buildCreateModal, buildSettingsModal, buildOffWarnModal } = require('../ui/settingsModal');
-const actBridge = require('../actBridge');
 const { postWarMessage, moveWarMessage, scheduleRefresh, schedulePanelRefresh, refreshNow, refreshPanelNow } = require('../refresher');
 const { NO_PERMISSION, eph } = require('./common');
 const { stylesOf, autoEmojiNames } = require('../classStyle');
@@ -168,8 +167,6 @@ async function onLock(interaction, config) {
   }
   if (!updated) return interaction.editReply('Trạng thái vừa thay đổi, hãy thử lại.');
   scheduleRefresh(interaction.client, event._id, 0);
-  if (lockResult.result === 'locked') actBridge.onLocked(interaction.client, event._id); // the Activity's copy of the war
-  else actBridge.onReopened(event._id); // the board cannot publish while registration is open
   logEvent('admin', 'lock', { ...ixCtx(interaction), eid: String(event._id), ...lockResult });
   const regs = await listRegistrations(event._id);
   return interaction.editReply(`${message}\n${countsLine(regs)}`);

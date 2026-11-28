@@ -9,7 +9,7 @@ const fs = require('fs');
 const path = require('path');
 
 // makeDb() = one independent database handle (its own backend, transaction context and health flag). The module's own exports are the
-// default handle: the main database. The Activity's side database is a second handle (see sideDb.js).
+// default handle: the main database.
 function makeDb() {
   const als = new AsyncLocalStorage();
   let backend = null; // { query(sql, params) -> { rows }, transaction(fn(client)) }
@@ -182,30 +182,6 @@ function makeDb() {
     return b;
   }
 
-  // pg Pool from a plain connection URL (the Activity's side database: Neon; its sslmode=require in the URL does the TLS), one round trip checked.
-  async function connectUrl(url, { max = 4 } = {}) {
-    const { Pool } = require('pg');
-    // Neon scales to zero when nothing talks to it: idle sockets close fast (30 s), every query has a deadline, keepAlive notices dead links
-    const pool = new Pool({ connectionString: url, max, idleTimeoutMillis: 30000, connectionTimeoutMillis: 15000, query_timeout: 10000, keepAlive: true });
-    pool.on('connect', (client) => client.query('set statement_timeout = 10000').catch(() => {})); // best effort (a pooler may refuse startup options)
-    pool.on('error', (err) => console.error(`[db] idle connection lost: ${require('../config/pg').redactPg(err.message)}`));
-    const b = poolBackend(pool);
-    try {
-      await b.query('select 1');
-    } catch (err) {
-      await b.end().catch(() => {});
-      throw err;
-    }
-    useBackend(b);
-    return b;
-  }
-
-  // Runs a script of idempotent statements (the side database's schema file).
-  async function execScript(sql) {
-    const c = current();
-    await (c.exec ? c.exec(sql) : c.query(sql));
-  }
-
   async function disconnectPg() {
     const b = backend;
     backend = null;
@@ -219,7 +195,7 @@ function makeDb() {
   const isConnected = () => !!backend && healthy;
 
 
-  return { q, one, tx, useBackend, poolBackend, pgliteBackend, connectPg, connectUrl, disconnectPg, ensureSchema, execScript, ping, isConnected, newId, isId, isUniqueViolation, UNIQUE_VIOLATION };
+  return { q, one, tx, useBackend, poolBackend, pgliteBackend, connectPg, disconnectPg, ensureSchema, ping, isConnected, newId, isId, isUniqueViolation, UNIQUE_VIOLATION };
 }
 
 const main = makeDb();
