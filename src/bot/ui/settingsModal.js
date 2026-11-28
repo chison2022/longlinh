@@ -81,16 +81,6 @@ function buildPublishModal(event) {
     );
 }
 
-// The spreadsheet the bot feeds with the registrations: a link or just its id.
-function buildSheetModal(config) {
-  return new ModalBuilder()
-    .setCustomId('adm:sheetModal')
-    .setTitle('Google Sheet của bang')
-    .addLabelComponents(
-      textField('sheetId', 'Link hoặc ID Google Sheet', { value: config.sheetId, required: false, maxLength: 300, description: 'Bot ghi các tab ThanhVien, BangChien_TuanNay, BangChien_LichSu, SuKien. Để trống = tắt.' })
-    );
-}
-
 // The "Loại sự kiện" select of the event form (a string select inside a modal, read back with fields.getStringSelectValues('category')).
 function categorySelect(current) {
   const select = new StringSelectMenuBuilder()
@@ -167,22 +157,6 @@ function buildGameUidModal() {
     );
 }
 
-// 📄 Google Doc of the events (setup:evdocModal): the link of a Doc the managers shared (Editor) with the bot; empty = disconnect.
-function buildEventDocModal(config, botEmail) {
-  return new ModalBuilder()
-    .setCustomId('setup:evdocModal')
-    .setTitle('Google Doc sự kiện')
-    .addLabelComponents(
-      textField('link', 'Link Google Doc (để trống = ngắt)', {
-        value: config.eventDocId ? `https://docs.google.com/document/d/${config.eventDocId}/edit` : undefined,
-        required: false,
-        maxLength: 300,
-        placeholder: 'https://docs.google.com/document/d/…/edit',
-        description: `Tạo 1 Google Doc trống, chia sẻ quyền Người chỉnh sửa cho ${botEmail || 'email của bot'}. Bot sẽ GHI ĐÈ toàn bộ Doc.`.slice(0, 100),
-      })
-    );
-}
-
 // A string select inside a form (read back with fields.getStringSelectValues(id)); `current` is preselected.
 function formSelect(id, label, options, current, placeholder) {
   const select = new StringSelectMenuBuilder()
@@ -193,4 +167,4 @@ function formSelect(id, label, options, current, placeholder) {
   return new LabelBuilder().setLabel(label).setStringSelectMenuComponent(select);
 }
 
-module.exports = { buildOffWarnModal, buildEventModal, buildExtendModal, buildPublishModal, buildSheetModal, buildSettingsModal, buildCreateModal, buildGameUploadModal, buildGameAddModal, buildGameUidModal, buildEventDocModal };
+module.exports = { buildOffWarnModal, buildEventModal, buildExtendModal, buildPublishModal, buildSettingsModal, buildCreateModal, buildGameUploadModal, buildGameAddModal, buildGameUidModal };

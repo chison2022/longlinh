@@ -8,7 +8,7 @@ Tất cả nằm trong `D:\claude\LongLinh\dist\`:
 
 | File | Gửi? | Ghi chú |
 |---|---|---|
-| `LongLinh-Setup.exe` (50 MB) | **Có** | Bộ cài. Bên trong có `.env` và key Google đã mã hoá bằng mật khẩu. |
+| `LongLinh-Setup.exe` (50 MB) | **Có** | Bộ cài. Bên trong có `.env` đã mã hoá bằng mật khẩu. |
 | `INSTALLER-PASSWORD.txt` | **Chỉ gửi mật khẩu, qua kênh khác** | Gọi điện hoặc đọc trực tiếp. Không gửi chung kênh với file, không gửi qua chat, Facebook hay email. |
 | `LongLinh.exe` | Không | File chạy, đã nằm sẵn trong bộ cài. |
 
@@ -35,8 +35,8 @@ Bot tự chạy lại mỗi khi bật máy, kể cả khi chưa đăng nhập Wi
 ## 4. Kiểm tra sau khi cài
 
 Trên Discord:
-- Bảng điều khiển hiện số liệu và dòng "📊 Sheet: đồng bộ …".
-- Bấm thử 👥 Chưa đăng ký, 🎮 Thành viên game và 📊 Google Sheet → 🔄 Đồng bộ ngay.
+- Bảng điều khiển hiện số liệu.
+- Bấm thử 👥 Chưa đăng ký, 🎮 Thành viên game và 📊 Báo cáo.
 - Bảng 🎮 Chọn nhân vật của tôi vẫn chạy.
 
 Muốn kiểm tra tiếp các mục chưa test, xem bảng ở `docs/LUONG-BOT.md` mục 6.

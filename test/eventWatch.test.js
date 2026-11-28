@@ -8,8 +8,6 @@ const db = require('../src/db');
 const { setupDb, resetDb } = require('./pgdb');
 const guildConfigService = require('../src/services/guildConfigService');
 const refresher = require('../src/bot/refresher');
-const sheetSync = require('../src/bot/sheetSync');
-const eventDocSync = require('../src/bot/eventDocSync');
 
 const GUILD = '100000000000000001';
 const WATCH = '200000000000000001';
@@ -18,8 +16,6 @@ guildConfigService.getConfig = async () => config;
 const posted = [];
 let postImpl = async (client, channelId, event, opts) => ({ ...event, channelId, messageId: `card-${posted.length}` });
 refresher.postEventCard = async (...a) => (posted.push({ channelId: a[1], event: a[2], opts: a[3] }), postImpl(...a));
-sheetSync.scheduleSync = () => {};
-eventDocSync.scheduleDocSync = () => {};
 
 const eventService = require('../src/services/eventService');
 const { onMessageCreate } = require('../src/bot/eventWatch');

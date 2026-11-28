@@ -1,6 +1,6 @@
 // 🙋 Xin nghỉ, ⚖️ Sổ vi phạm and 🎲 Quay thưởng were retired: they are not toggles any more and isOn(config, key) is always false for them (whatever is stored).
 // Per-guild feature toggles (GuildConfig.features). Pure: no DB, no Discord.
-// The core (war registration, 🎯 Vai trò, class, 📋 list, 👥 unregistered + remind, 📢 publish, 🎮 name link + game roster, 📊 Sheet, 👥 headcount)
+// The core (war registration, 🎯 Vai trò, class, 📋 list, 👥 unregistered + remind, 📢 publish, 🎮 name link + game roster, 📊 report, 👥 headcount)
 // has no toggle and is always on. A config WITHOUT the field (a guild set up before the toggles existed) is computed from what it already uses:
 // a feature whose panel was posted (or the gate, when gateEnabled) stays on, the rest follows the new-guild defaults.
 

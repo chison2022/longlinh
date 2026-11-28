@@ -21,8 +21,6 @@ guildConfigService.updateConfig = async (_guildId, patch) => {
   config = { ...config, ...patch };
   return config;
 };
-const sheetSync = require('../src/bot/sheetSync');
-sheetSync.scheduleSync = () => {};
 
 const refresher = require('../src/bot/refresher');
 const setupHandler = require('../src/bot/interactions/setup');
@@ -90,10 +88,10 @@ describe('the /setup 🎉 Sự kiện sub-view', () => {
   it('the watched-channel select + the management select + post (disabled without a resolvable channel) + back; passes the Discord limits', () => {
     const v = view({ ...config, adminChannelId: null });
     const { rows } = assertMessage(v);
-    assert.deepEqual(rows.map((r) => r.components.map((c) => c.custom_id)), [['setup:evwatch'], ['setup:evadmin'], ['setup:evpost', 'setup:evdoc', 'setup:main']]);
+    assert.deepEqual(rows.map((r) => r.components.map((c) => c.custom_id)), [['setup:evwatch'], ['setup:evadmin'], ['setup:evpost', 'setup:main']]);
     assert.equal(rows[2].components[0].disabled, true, 'no event / admin channel to post the panel in');
     assert.equal(rows[2].components[0].label, '📌 Đăng / làm mới bảng quản lý sự kiện');
-    assert.equal(rows[2].components[2].label, '↩ Quay lại');
+    assert.equal(rows[2].components[1].label, '↩ Quay lại');
     assert.deepEqual(v.allowedMentions, { parse: [] });
   });
   it('unset: the watched channel warns (no way to make events), the management channel falls back to the admin channel', () => {

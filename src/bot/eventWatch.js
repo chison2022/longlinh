@@ -12,8 +12,6 @@ const { getConfig } = require('../services/guildConfigService');
 const { isOn } = require('../services/features');
 const { isAdmin } = require('./permissions');
 const { postEventCard } = require('./refresher');
-const sheetSync = require('./sheetSync');
-const { scheduleDocSync } = require('./eventDocSync');
 const { logEvent } = require('../eventLog');
 
 const FALLBACK_TITLE = 'Sự kiện mới';
@@ -57,8 +55,6 @@ async function bumpPost(client, source, value, { by = null, tagRoleId = null } =
     await eventService.deleteEvent(event._id).catch((delErr) => console.error('[eventWatch] could not remove the unposted event:', delErr.message));
     throw err;
   }
-  sheetSync.scheduleSync(client, source.guildId);
-  scheduleDocSync(client, source.guildId);
   return { event: posted, existed: false };
 }
 

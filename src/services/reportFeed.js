@@ -1,27 +1,28 @@
-// The member sheet the bot keeps in the admin's spreadsheet: ThanhVien (one row per character in the guild, plus the members who are
+// The tables of the 📊 report: ThanhVien (one row per character in the guild, plus the members who are
 // only on Discord), BangChien_TuanNay (this week's war), BangChien_LichSu (the finished wars of this month; older ones stay in the DB)
 // and SuKien (event answers). The war / event tabs look names up in ThanhVien with VLOOKUP formulas. People who left the guild and
-// holders of the "Kẻ lạ mặt" role are never written. Pure builders: sheetSync loads the data, managedTab writes the tabs.
-const { plainClass } = require('../lineupStyle');
-const { makeCanon, UNKNOWN_CLASS } = require('../registrationService');
-const { nameKey, fold } = require('../gameRosterService');
-const { plainRoleName, normalizeRole } = require('../missions');
-const { isStranger } = require('../rosterService');
-const { toLocalParts, fromLocal, formatLocalDateTime } = require('../../utils/time');
-const { columnLetter, fx } = require('./managedTab');
-const { lastSeen } = require('../rosterWorkbook');
+// holders of the "Kẻ lạ mặt" role are never written. Pure builders: services/reportData loads the data, services/reportHtml draws it.
+const { plainClass } = require('./lineupStyle');
+const { makeCanon, UNKNOWN_CLASS } = require('./registrationService');
+const { nameKey, fold } = require('./gameRosterService');
+const { plainRoleName, normalizeRole } = require('./missions');
+const { isStranger } = require('./rosterService');
+const { toLocalParts, fromLocal, formatLocalDateTime } = require('../utils/time');
+// A cell that holds a formula is marked { f: '=…' }; services/reportHtml works the formulas out when it draws the report.
+function columnLetter(n) {
+  let letters = '';
+  for (let x = Math.max(1, Math.floor(n)); x > 0; x = Math.floor((x - 1) / 26)) letters = String.fromCharCode(65 + ((x - 1) % 26)) + letters;
+  return letters;
+}
+const fx = (f) => ({ f });
+const { lastSeen } = require('./rosterWorkbook');
 
 const MEMBER_TAB = 'ThanhVien';
 const WEEK_TAB = 'BangChien_TuanNay';
 const HISTORY_TAB = 'BangChien_LichSu';
 const EVENT_TAB = 'SuKien';
 const MATRIX_TAB = 'BaoDanh';
-const ALL_TABS = [MEMBER_TAB, WEEK_TAB, HISTORY_TAB, MATRIX_TAB, EVENT_TAB];
 const MATRIX_WARS = 12; // the attendance matrix keeps this many finished wars (about a quarter)
-// Tabs of the older layouts: deleted on sync (the user's choice, 2026-10-22; the data stays in the DB).
-const OLD_TABS = ['LongLinh_DangKy', 'LongLinh_GameRoster', 'LongLinh_DanhBa', 'LongLinh_ChuyenCan', 'LongLinh_SuKien', 'LongLinh_XinNghi', 'LongLinh_ViPham', 'LongLinh_QuayThuong', 'BaoDanh_BangChien', 'BangChien'];
-// The sentence part that names them (the "sheet connected" reply and the 📊 view).
-const tabsText = () => `${MEMBER_TAB}, ${WEEK_TAB}, ${HISTORY_TAB}, ${MATRIX_TAB}; khi bang có sự kiện thì thêm ${EVENT_TAB}`;
 
 // Columns are only ever APPENDED: the lookups below (and the managers' own formulas) count them.
 const MEMBER_HEADER = ['Tên game', 'Phái', 'Chức vụ', 'Ngày trong bang', 'Online lần cuối', 'Trạng thái', 'Tên Discord', 'Discord ID', 'Liên kết', 'Trong server', 'Vai trò', 'Tuyến Khiên', 'Ghi chú', 'Tên cũ', 'Ngày quay lại', 'ID game', 'Vào bang từ'];
@@ -196,7 +197,30 @@ function buildSheet(data, { sep = ',' } = {}) {
   }
 
   // ---- BangChien_LichSu ----
-  const wars = history.map((h) => ({ war: h.war, label: warLabel(h.war), regs: new Map((h.regs || []).map((r) => [r.discordId, r])) }));
+  // an evening with several rounds (one result screen each) is one column per round: "T7 21/11 L1", "T7 21/11 L2"; the war's
+  // registrations are judged against each round, under the round's key in the attendance history (attendanceService.roundKey)
+  const roundsByWar = new Map();
+  for (const w of (attendance && attendance.wars) || []) {
+    if ((w.rounds || 1) < 2) continue;
+    const id = String(w.warId || w.eventId);
+    if (!roundsByWar.has(id)) roundsByWar.set(id, []);
+    roundsByWar.get(id).push(w);
+  }
+  const byRound = (list, label) => list.flatMap((h) => {
+    const rounds = roundsByWar.get(String(h.war._id));
+    if (!rounds) return [{ ...h, evening: String(h.war._id), label: label(h.war) }];
+    return rounds.map((r) => ({ ...h, evening: String(h.war._id), war: { ...h.war, _id: r.eventId }, label: `${label(h.war)} L${r.round}` }));
+  });
+  // at most `max` columns, cutting whole evenings from the oldest end (never an "L2" without its "L1")
+  const lastColumns = (cols, max) => {
+    const out = [...cols];
+    while (out.length > max) {
+      const first = out[0].evening;
+      while (out.length && out[0].evening === first) out.shift();
+    }
+    return out;
+  };
+  const wars = byRound(history.map((h) => ({ war: h.war, regs: new Map((h.regs || []).map((r) => [r.discordId, r])) })), warLabel);
   const historyHeader = [...HISTORY_FIXED, ...wars.map((w) => w.label), 'Số trận đi', 'Discord ID'];
   const screened = new Set(((attendance && attendance.wars) || []).map((w) => String(w.eventId)));
   const seen = (attendance && attendance.people) || new Map();
@@ -224,7 +248,7 @@ function buildSheet(data, { sep = ',' } = {}) {
   for (const id of extra) historyRows.push(['', infoById.get(id).name, '', STATUS.noGame, ...wars.map((w) => mark(w, id, infoById.get(id).joinedAt ? new Date(infoById.get(id).joinedAt) : null)), count, id]);
 
   // ---- BaoDanh ---- (characters of the roster only, one letter per war; a character nobody is linked to has blank cells)
-  const matrixWars = matrix.slice(-MATRIX_WARS).map((h) => ({ war: h.war, label: dayMonth(h.war.startAt), regs: new Map((h.regs || []).map((r) => [r.discordId, r])) }));
+  const matrixWars = lastColumns(byRound(matrix.slice(-MATRIX_WARS).map((h) => ({ war: h.war, regs: new Map((h.regs || []).map((r) => [r.discordId, r])) })), (w) => dayMonth(w.startAt)), MATRIX_WARS);
   const matrixHeader = [...MATRIX_FIXED, ...matrixWars.map((w) => w.label), 'Số trận đi'];
   const firstCell = columnLetter(MATRIX_FIXED.length + 1);
   const lastCell = columnLetter(MATRIX_FIXED.length + matrixWars.length);
@@ -298,6 +322,7 @@ function buildSheet(data, { sep = ',' } = {}) {
       title: MATRIX_TAB,
       header: matrixHeader,
       rows: matrixRows,
+      warKeys: matrixWars.map((w) => String(w.war._id)), // the attendance key of each war column ("<war id>" / "<war id>#<round>"), for the report's edits
       keyOf: matrixKey,
       frozenColumns: 2,
       formats: (sheetId) => {
@@ -312,4 +337,4 @@ function buildSheet(data, { sep = ',' } = {}) {
   ];
 }
 
-module.exports = { WAR_STATE, MEMBER_TAB, WEEK_TAB, HISTORY_TAB, MATRIX_TAB, MATRIX_WARS, MATRIX_FIXED, EVENT_TAB, ALL_TABS, OLD_TABS, tabsText, MEMBER_HEADER, WEEK_HEADER, EVENT_HEADER, HISTORY_FIXED, STATUS, monthStart, buildSheet };
+module.exports = { WAR_STATE, MEMBER_TAB, WEEK_TAB, HISTORY_TAB, MATRIX_TAB, MATRIX_WARS, MATRIX_FIXED, EVENT_TAB, MEMBER_HEADER, WEEK_HEADER, EVENT_HEADER, HISTORY_FIXED, STATUS, monthStart, buildSheet };

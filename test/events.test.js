@@ -1,7 +1,7 @@
 // Guild events (ev:*): the modal form, the card, the manager view, the handlers (admin gate, capacity refusal, reminder targets),
 // the seats of eventService.setReply and the scheduler step. Discord access is stubbed; the DB parts run on an in-memory
 // PostgreSQL (test/pgdb.js).
-// Destructured imports are captured at require time, so the stubs on refresher / sheetSync / guildConfigService are installed FIRST.
+// Destructured imports are captured at require time, so the stubs on refresher / guildConfigService are installed FIRST.
 const { describe, it, before, beforeEach, afterEach, mock } = require('node:test');
 const assert = require('node:assert/strict');
 const { PermissionsBitField, PermissionFlagsBits, Collection, ModalSubmitFields, ComponentType } = require('discord.js');
@@ -11,7 +11,6 @@ const defaults = require('../config/defaults');
 
 const guildConfigService = require('../src/services/guildConfigService');
 const refresher = require('../src/bot/refresher');
-const sheetSync = require('../src/bot/sheetSync');
 const eventLog = require('../src/eventLog');
 const db = require('../src/db');
 const { setupDb, resetDb } = require('./pgdb');
@@ -22,14 +21,12 @@ guildConfigService.getConfigOrDefault = async (...a) => (configImpl ? configImpl
 guildConfigService.getConfig = async () => config;
 const refreshed = []; // scheduleEventRefresh calls
 const cardNow = []; // refreshEventCardNow calls
-const synced = [];
 refresher.scheduleEventRefresh = (...a) => refreshed.push(a);
 refresher.refreshEventCardNow = async (...a) => cardNow.push(a);
 let postImpl = async (client, channelId, event) => ({ ...event, channelId, messageId: 'msg-1' });
 const realPostEventCard = refresher.postEventCard; // (the handler tests below replace it)
 const postCalls = []; // postEventCard calls of the handler
 refresher.postEventCard = (...a) => (postCalls.push({ client: a[0], channelId: a[1], event: a[2], opts: a[3] }), postImpl(...a));
-sheetSync.scheduleSync = (...a) => synced.push(a);
 
 const eventService = require('../src/services/eventService');
 const realSetReply = eventService.setReply; // (the handler tests below replace it)
@@ -45,7 +42,7 @@ const { discordTs, formatLocalDateTime } = require('../src/utils/time');
 const events = require('../src/bot/interactions/events');
 const adminHandler = require('../src/bot/interactions/admin');
 const { eventsStep } = require('../src/jobs/scheduler');
-const feed = require('../src/services/sheets/feed');
+const feed = require('../src/services/reportFeed');
 
 const GUILD = '800000000000000001';
 const EID = oid(7);
@@ -465,7 +462,6 @@ beforeEach(() => {
   refreshed.length = 0;
   postCalls.length = 0;
   cardNow.length = 0;
-  synced.length = 0;
   sink = [];
   eventLog.setSink((l) => sink.push(l));
   mock.method(console, 'error', () => {});
@@ -517,20 +513,18 @@ describe('ev:rp (a member answers)', () => {
     assert.equal(refreshed.length, 1);
     assert.equal(refreshed[0][1], ev._id, 'the card refresh is debounced (no delay argument)');
     assert.equal(refreshed[0][2], undefined);
-    assert.equal(synced.length, 1);
     assert.deepEqual(lines().map((l) => [l.ev, l.status, l.result, l.eid]), [['reply', 'yes', 'ok', EID]]);
   });
   it('❓ and ❌ have their own labels', async () => {
     assert.match(lastEdit(await answer('maybe')), /\*\*Có thể\*\*/);
     assert.match(lastEdit(await answer('no')), /\*\*Không\*\*/);
   });
-  it('a full ✅ is refused with "Đã đủ N người" and the member may pick ❓; the card is redrawn, nothing is synced', async () => {
+  it('a full ✅ is refused with "Đã đủ N người" and the member may pick ❓; the card is redrawn', async () => {
     ev = makeEvent({ capacity: 20 });
     eventService.setReply = async () => ({ ok: false, reason: 'full' });
     const log = await answer('yes');
     assert.match(lastEdit(log), /^⚠️ Đã đủ 20 người tham gia\. Bạn vẫn có thể chọn ❓ Có thể\.$/);
     assert.equal(refreshed.length, 1);
-    assert.equal(synced.length, 0);
     assert.deepEqual(lines().map((l) => [l.result, l.status]), [['full', 'yes']]);
   });
   it('after the deadline / lock the answer is refused as closed', async () => {
@@ -651,7 +645,7 @@ describe('manager actions', () => {
     };
     const labelsOf = (payload) => assertV2Message(payload).buttons.map((b) => b.label);
 
-    it('the form shows a PREVIEW only: nothing is created, posted, synced or logged as created', async () => {
+    it('the form shows a PREVIEW only: nothing is created, posted or logged as created', async () => {
       const r = await submit(form());
       assert.deepEqual(r.log.map((l) => l[0]), ['deferReply', 'editReply'], 'not from a message: a fresh ephemeral reply');
       const out = lastEdit(r.log);
@@ -664,7 +658,6 @@ describe('manager actions', () => {
       assert.match(v2.text, /❓ Có thể: \*\*bật\*\*/);
       assert.ok(!calls.some((c) => c[0] === 'createEvent'));
       assert.deepEqual(sent, []);
-      assert.equal(synced.length, 0);
       assert.deepEqual(lines(), []);
       const ids = v2.buttons.map((b) => b.custom_id);
       assert.ok(ids.some((id) => id.startsWith('ev:drtag:')) && ids.some((id) => id.startsWith('ev:drmaybe:')) && ids.some((id) => id.startsWith('ev:drpost:')) && ids.some((id) => id.startsWith('ev:drcancel:')));
@@ -714,7 +707,6 @@ describe('manager actions', () => {
       assertV2Message(out);
       assert.match(JSON.stringify(out), /Đã tạo \*\*Giải Solo 1-1\*\* và đăng ở https:\/\/discord\.com\/channels\/\d+\/announce\/msg-1/);
       assert.match(JSON.stringify(out), new RegExp(`ev:edit:${oid(50)}`), 'the new event is selected');
-      assert.equal(synced.length, 1);
       assert.equal(postCalls.length, 1);
       assert.deepEqual(postCalls[0].opts, { tagRoleId: null });
       const line = lines()[0];
@@ -842,7 +834,6 @@ ${'Dòng luật dài. '.repeat(280)}`.slice(0, 4000);
       assert.equal(upd[1].capacity, 30);
       assert.deepEqual(upd[2], { startChanged: false });
       assert.deepEqual(refreshed.map((a) => a[2]), [0]);
-      assert.equal(synced.length, 1);
       assert.match(JSON.stringify(lastEdit(r.log)), /Đã sửa \*\*Tiệc to\*\*/);
       const line = lines()[0];
       assert.deepEqual([line.ev, line.result, line.changed], ['edit', 'saved', ['title', 'capacity']]);
@@ -879,12 +870,11 @@ ${'Dòng luật dài. '.repeat(280)}`.slice(0, 4000);
       await events.handle(r.i, ['ev', 'lock', EID]);
       return r;
     };
-    it('open -> locked: card redrawn, sheet synced, event.lock logged', async () => {
+    it('open -> locked: card redrawn, event.lock logged', async () => {
       const r = await click();
       assert.ok(calls.some((c) => c[0] === 'lockEvent'));
       assert.match(JSON.stringify(lastEdit(r.log)), /Đã chốt \*\*Tiệc bang\*\*/);
       assert.deepEqual(refreshed.map((a) => a[2]), [0]);
-      assert.equal(synced.length, 1);
       assert.deepEqual(lines().map((l) => [l.ev, l.result, l.by]), [['lock', 'locked', 'manual']]);
     });
     it('locked -> open keeps a deadline still ahead, else falls back to the start (never an instant re-lock)', async () => {
@@ -931,7 +921,6 @@ ${'Dòng luật dài. '.repeat(280)}`.slice(0, 4000);
       assert.match(sent[0].content, /^❌ Sự kiện \*\*Tiệc .*\*\* đã huỷ\.$/);
       assert.ok(!sent[0].content.includes('<@123>'), 'the title cannot ping');
       assert.deepEqual(sent[0].allowedMentions, { parse: [] });
-      assert.equal(synced.length, 1);
       const line = lines()[0];
       assert.deepEqual([line.ev, line.yes, line.maybe, line.no, line.notice], ['cancel', 12, 3, 5, 'sent']);
     });
@@ -1116,7 +1105,6 @@ describe('scheduler: events step', () => {
     await eventsStep(client, NOW);
     assert.deepEqual(refreshed.map((a) => [a[1], a[2]]), [[EID, 0]]);
     assert.deepEqual(lines().map((l) => [l.ev, l.result, l.by, l.eid]), [['lock', 'locked', 'auto', EID]]);
-    assert.equal(synced.length, 1);
   });
   it('reminds once: claims first, pings ✅ + ❓ only with exactly those users allowed, logs pinged', async () => {
     due.reminders = [makeEvent()];
@@ -1686,7 +1674,6 @@ describe('shortfall notice buttons (admin channel)', () => {
     const v2 = assertV2Message(lastEdit(r.log));
     assert.match(v2.text, new RegExp(`❌ Đã huỷ sự kiện · <@${ADMIN}> quyết định <t:\\d+:R>`));
     assert.deepEqual(v2.buttons, [], 'the buttons are gone');
-    assert.equal(synced.length, 1);
     assert.deepEqual(lines().map((l) => [l.ev, l.via, l.decision, l.result]).filter((x) => x[0] !== undefined), [['cancel', 'min_notice', undefined, undefined], ['min_decision', undefined, 'cancel', 'ok']]);
   });
   it('❌ with a failing public notice still cancels and says it', async () => {
@@ -1728,7 +1715,6 @@ describe('shortfall notice buttons (admin channel)', () => {
       assert.deepEqual(calls.find((c) => c[0] === 'extendEvent'), ['extendEvent', EID, vn(2026, 10, 15, 20)]);
       assert.deepEqual(r.log.map((l) => l[0]), ['deferUpdate', 'editReply']);
       assert.equal(cardNow.length, 1);
-      assert.equal(synced.length, 1);
       const v2 = assertV2Message(lastEdit(r.log));
       assert.ok(v2.text.includes(`⏳ Đã gia hạn tới ${discordTs(vn(2026, 10, 15, 20), 'f')} · <@${ADMIN}>`));
       assert.deepEqual(v2.buttons, []);

@@ -9,13 +9,10 @@ const lineupService = require('../src/services/lineupService');
 const rules = require('../src/services/lineupRules');
 const warService = require('../src/services/warService');
 const refresher = require('../src/bot/refresher');
-const gateway = require('../src/services/sheets/gateway');
 const { clearConfigCache } = require('../src/services/guildConfigService');
 const { renderLineupPng } = require('../src/bot/ui/lineupImage');
 const { handle, mineText, NOT_PLACED, NOT_PUBLISHED } = require('../src/bot/interactions/lineup');
 const publisher = require('../src/jobs/lineupPublisher');
-const { buildLineupTab, LINEUP_TAB } = require('../src/services/sheets/lineupTab');
-const { createFakeSheets } = require('./fakeSheets');
 const { seedWar, snapshot, G } = require('./lineupFixture');
 
 const SHAPE = { groupCount: 2, partiesPerGroup: 5, partySize: 6 };
@@ -138,7 +135,6 @@ describe('lineup publish job', () => {
     await resetDb();
     await resetSide();
     clearConfigCache();
-    gateway.setClient(null);
     refreshes = [];
     refresher.scheduleRefresh = (...a) => refreshes.push(['war', a[1]]);
     refresher.schedulePanelRefresh = (...a) => refreshes.push(['panel', a[1]]);
@@ -155,7 +151,6 @@ describe('lineup publish job', () => {
   });
   afterEach(() => {
     Object.assign(refresher, real);
-    gateway.setClient(null);
   });
 
   it('posts the image with the button, mentions nobody, publishes the war and marks the lineup', async () => {
@@ -236,31 +231,6 @@ describe('lineup publish job', () => {
     await lineupService.requestPublish(w.warId, 'u'); // the admin presses publish again
     assert.deepEqual(await publisher.runOnce(client, FAST), [[w.warId, 'posted']]);
   });
-  it('writes the LongLinh_DoiHinh tab when the guild has a sheet', async () => {
-    const fake = createFakeSheets();
-    gateway.setClient(fake);
-    await db.q('update guilds set settings = $2 where id = $1', [G, JSON.stringify({ sheetId: 'sheet-id-0123456789abcdef' })]);
-    clearConfigCache();
-    await lineupService.requestPublish(w.warId, 'u');
-    assert.deepEqual(await publisher.runOnce(client, FAST), [[w.warId, 'posted']]);
-    const tab = fake.sheets.get(LINEUP_TAB);
-    assert.ok(tab, 'tab created');
-    assert.deepEqual(tab.rows[0], ['Nhóm', 'PT', 'Vị trí', 'Tên game', 'Tên Discord', 'Phái', 'Nhiệm vụ', 'Ghi chú PT', 'Discord ID']);
-    assert.deepEqual(tab.rows[1].slice(0, 6), ['1', '1', '1', '(chưa ghép)', 'Người 1', 'Tố Vấn'], 'not linked to a character: marked, Discord name in its own column');
-    assert.equal((await lineupService.getLineup(w.warId)).publishError, null);
-  });
-  it('a sheet failure does not fail the post: the lineup is published with the warning', async () => {
-    gateway.setClient(createFakeSheets({ fail: { message: 'boom', status: 403 } }));
-    await db.q('update guilds set settings = $2 where id = $1', [G, JSON.stringify({ sheetId: 'sheet-id-0123456789abcdef' })]);
-    clearConfigCache();
-    await lineupService.requestPublish(w.warId, 'u');
-    assert.deepEqual(await publisher.runOnce(client, FAST), [[w.warId, 'posted']]);
-    assert.equal(sent.length, 1);
-    const row = await lineupService.getLineup(w.warId);
-    assert.ok(row.publishedAt);
-    assert.match(row.publishError, /LongLinh_DoiHinh/);
-    assert.deepEqual(await publisher.runOnce(client, FAST), [], 'no re-post because of the warning');
-  });
   it('after the post went out nothing fails it: bookkeeping errors are retried, the message is never sent twice', async () => {
     const real = lineupService.markPublished;
     let calls = 0;
@@ -320,17 +290,6 @@ describe('lineup publish job', () => {
     assert.match(c.replies[0].content, /Ghi chú PT: PT1 giữ trụ everyone/);
     assert.match(c.replies[0].content, /Người 1 \(Tố Vấn · Đẩy trụ\)/);
     assert.doesNotMatch(c.replies[0].content, /@/);
-  });
-  it('buildLineupTab lists one row per placed person', () => {
-    const l = rules.emptyLayout(SHAPE);
-    l.groups[1][0] = ['9', '8'];
-    const spec = buildLineupTab({ warId: 'w', layout: l, people: { 9: { name: 'N', className: 'C' } } });
-    assert.deepEqual(spec.rows, [['2', '1', '1', 'N', '', 'C', '', '', '9'], ['2', '1', '2', '8', '', '', '', '', '8']]);
-    const withTask = buildLineupTab({ warId: 'w', layout: l, people: { 9: { name: 'N', className: 'C', task: 'Def' } }, notes: { '1-0': 'giữ trụ giữa' } });
-    assert.deepEqual(withTask.rows[0], ['2', '1', '1', 'N', '', 'C', 'Def', 'giữ trụ giữa', '9']);
-    const linked = buildLineupTab({ warId: 'w', layout: l, people: { 9: { name: 'Kiếm Tâm', discordName: 'kiem_tam#1', linked: true, className: 'C' } } });
-    assert.deepEqual(linked.rows[0].slice(3, 5), ['Kiếm Tâm', 'kiem_tam#1']);
-    assert.equal(spec.keyOf((h) => ({ 'Discord ID': '9' })[h]), '9');
   });
 });
 

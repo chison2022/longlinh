@@ -2,17 +2,14 @@ const { MessageFlags, ActionRowBuilder, ButtonBuilder, ButtonStyle } = require('
 const warService = require('../../services/warService');
 const { listRegistrations, summarize } = require('../../services/registrationService');
 const { getConfigOrDefault, updateConfig, parseSettings } = require('../../services/guildConfigService');
-const feed = require('../../services/sheets/feed');
+const feed = require('../../services/reportFeed');
 const { parseTarget } = require('../../services/headcountService');
 const { layoutOf } = require('../../services/teamService');
 const { parseLocalDateTime, formatLocalDateTime, formatDayTime, discordTs } = require('../../utils/time');
 const { isAdmin } = require('../permissions');
-const { buildCreateModal, buildSettingsModal, buildSheetModal, buildOffWarnModal } = require('../ui/settingsModal');
-const gateway = require('../../services/sheets/gateway');
-const sheetSync = require('../sheetSync');
+const { buildCreateModal, buildSettingsModal, buildOffWarnModal } = require('../ui/settingsModal');
 const actBridge = require('../actBridge');
 const { postWarMessage, moveWarMessage, scheduleRefresh, schedulePanelRefresh, refreshNow, refreshPanelNow } = require('../refresher');
-const { buildSheetView } = require('../ui/sheetView');
 const { NO_PERMISSION, eph } = require('./common');
 const { stylesOf, autoEmojiNames } = require('../classStyle');
 const { noteState } = require('../gameNames');
@@ -24,6 +21,8 @@ const gameMap = require('./gameMap');
 const depart = require('./depart');
 const gameRename = require('./gameRename');
 const regExport = require('./regExport');
+const report = require('./report');
+const reportImport = require('./reportImport');
 const db = require('../../db');
 const gameRosterService = require('../../services/gameRosterService');
 const { buildDepartDone, messageTexts } = require('../ui/departNotice');
@@ -103,7 +102,6 @@ async function onCreateSubmit(interaction, config) {
     const posted = await postWarMessage(interaction.client, config, event);
     if (!posted) throw new Error('the war message is already being posted');
     schedulePanelRefresh(interaction.client, interaction.guildId); // the dashboard shows the new event
-    sheetSync.scheduleSync(interaction.client, interaction.guildId, 0, 'created'); // the sheet switches to the new war
     logEvent('admin', 'create', { ...ixCtx(interaction), result: 'created', eid: String(event._id), deadline: deadlineAt.toISOString() });
     return interaction.editReply(`✅ Đã tạo **${title}** và đăng ở ${warService.messageLink(posted)}`);
   } catch (err) {
@@ -170,7 +168,6 @@ async function onLock(interaction, config) {
   }
   if (!updated) return interaction.editReply('Trạng thái vừa thay đổi, hãy thử lại.');
   scheduleRefresh(interaction.client, event._id, 0);
-  sheetSync.scheduleSync(interaction.client, interaction.guildId);
   if (lockResult.result === 'locked') actBridge.onLocked(interaction.client, event._id); // the Activity's copy of the war
   else actBridge.onReopened(event._id); // the board cannot publish while registration is open
   logEvent('admin', 'lock', { ...ixCtx(interaction), eid: String(event._id), ...lockResult });
@@ -178,7 +175,6 @@ async function onLock(interaction, config) {
   return interaction.editReply(`${message}\n${countsLine(regs)}`);
 }
 
-// adm:export (an old dashboard's button): the data lives in the Google Sheet now.
 // Plain infos of the guild's members; the cache is fetched when it is not known to be complete (see memberCache).
 // -> { infos, complete }: complete=false means the fetch failed and the infos may be missing people.
 async function memberInfos(guild) {
@@ -214,7 +210,7 @@ async function inGameIds(guildId, infos) {
     const state = (db.isConnected() ? 1 : 0);
     noteState('admin', state);
     if (state !== 1) return null; // no DB connection: no split
-    const found = await gameRosterService.matchGuild(guildId, infos.map((i) => ({ id: i.id, name: i.name, bot: i.bot })));
+    const found = await gameRosterService.matchGuild(guildId, infos.map((i) => ({ id: i.id, name: i.name, bot: i.bot, roleIds: i.roleIds })));
     return found ? { ids: new Set(found.match.matched.filter((m) => m.how !== 'prefix').map((m) => m.discordId)), names: gameRosterService.gameNameMap(found.match) } : null;
   } catch (err) {
     console.error('[admin] game roster match:', err.message);
@@ -346,7 +342,6 @@ async function onSettingsSubmit(interaction, config) {
   // capacity / classes / schedule appear on the war message and the dashboard: draw them again
   const current = await warService.getCurrentEvent(interaction.guildId).catch(() => null);
   if (current) scheduleRefresh(interaction.client, current._id, 0);
-  sheetSync.scheduleSync(interaction.client, interaction.guildId); // class names / labels of the sheet
   const s = saved.schedule;
   const layout = layoutOf(saved);
   logEvent('admin', 'settings', { ...ixCtx(interaction), result: 'saved', classes: saved.classes.length, groupCount: saved.groupCount, autoOpen: Boolean(s.enabled) });
@@ -388,89 +383,9 @@ async function onOffWarnSubmit(interaction, config) {
   return interaction.editReply(main + targetNote);
 }
 
-// adm:sheet (the 📊 view) | adm:sheetedit (modal) | adm:sheetModal (modal submit) | adm:sheetnow (sync now) | adm:sheetsync (an old dashboard's button)
-async function onSheetSubmit(interaction, config) {
-  const raw = String(interaction.fields.getTextInputValue('sheetId') || '').trim();
-  if (!raw) {
-    await updateConfig(interaction.guildId, { sheetId: null });
-    schedulePanelRefresh(interaction.client, interaction.guildId);
-    logEvent('sheet', 'connect', { ...ixCtx(interaction), ok: true, action: 'off' });
-    return interaction.editReply('✅ Đã tắt đồng bộ Google Sheet.');
-  }
-  const id = gateway.parseSpreadsheetId(raw);
-  if (!id) {
-    logEvent('sheet', 'connect', { ...ixCtx(interaction), ok: false, reason: 'bad_id', lvl: 'warn' });
-    return interaction.editReply('❌ Link / ID Google Sheet không hợp lệ. Dán link dạng https://docs.google.com/spreadsheets/d/…');
-  }
-  if (!gateway.isAvailable()) {
-    logEvent('sheet', 'connect', { ...ixCtx(interaction), ok: false, reason: 'no_key', lvl: 'warn' });
-    return interaction.editReply(`⚠️ ${gateway.NO_KEY_HINT()}`);
-  }
-  const checked = await gateway.checkSpreadsheet(id);
-  if (!checked.ok) {
-    logEvent('sheet', 'connect', { ...ixCtx(interaction), ok: false, reason: 'check_failed', detail: String(checked.message || '').slice(0, 200), lvl: 'warn' });
-    return interaction.editReply(`⚠️ Chưa lưu: ${checked.message}`);
-  }
-  await updateConfig(interaction.guildId, { sheetId: id });
-  schedulePanelRefresh(interaction.client, interaction.guildId);
-  sheetSync.scheduleSync(interaction.client, interaction.guildId, 0, 'connect');
-  logEvent('sheet', 'connect', { ...ixCtx(interaction), ok: true, action: 'on' });
-  return interaction.editReply(`✅ Đã nối Google Sheet **${checked.title}**. Bot sẽ ghi các tab ${feed.tabsText()} (tự đồng bộ sau mỗi thay đổi, hoặc bấm 📊 Google Sheet → 🔄 Đồng bộ ngay).`);
-}
-
-// The ephemeral 📊 view: sheet title + link, last sync / error, sync-now and change buttons (or the setup hint without a sheet).
-async function sheetViewFor(config, note) {
-  const hasKey = gateway.isAvailable();
-  const view = { configured: Boolean(config.sheetId), hasKey, keyHint: gateway.NO_KEY_HINT(), email: hasKey ? gateway.accountEmail() : null, status: sheetSync.getStatus(config.guildId), note };
-  if (!config.sheetId) return buildSheetView(view);
-  view.url = gateway.sheetUrl(config.sheetId);
-  if (hasKey) {
-    try {
-      view.title = (await gateway.getClient().getSpreadsheet(config.sheetId)).title;
-    } catch (err) {
-      view.titleError = gateway.describeError(err);
-    }
-  }
-  return buildSheetView(view);
-}
-
-// Syncs at once, then redraws the war message and the dashboard (data written straight to the DB shows up too).
-// -> the sentence that reports the counts / the error.
-async function syncAndRedraw(interaction) {
-  const res = await sheetSync.syncNow(interaction.client, interaction.guildId, 'now');
-  let redraw = '';
-  try {
-    const current = await warService.getCurrentEvent(interaction.guildId);
-    if (current) await refreshNow(interaction.client, current._id, { panel: false });
-    await refreshPanelNow(interaction.client, interaction.guildId);
-    redraw = '\nĐã vẽ lại bài bang chiến và bảng điều khiển.';
-  } catch (err) {
-    console.error('[admin] redraw after sync:', err.message);
-  }
-  if (!res.ok) return `⚠️ Chưa đồng bộ được: ${res.message}${redraw}`;
-  const parts = [`${res.members} thành viên`, `${res.week} dòng bang chiến tuần này`, `${res.history} dòng lịch sử`];
-  if (res.events !== undefined) parts.push(`${res.events} dòng sự kiện`);
-  if (res.kept) parts.push(`giữ ${res.kept} ô người khác sửa`);
-  return `✅ Đã đồng bộ: ${parts.join(', ')}.${redraw}`;
-}
-
-const NO_SHEET = 'Chưa cài Google Sheet. Bấm **📊 Google Sheet** để dán link.';
-
-// adm:sheet - opens the view
-async function onSheetView(interaction, config) {
-  return interaction.editReply(await sheetViewFor(config));
-}
-
-// adm:sheetnow - sync now, the view is drawn again with the result
-async function onSheetNow(interaction, config) {
-  if (!config.sheetId) return interaction.editReply(await sheetViewFor(config, NO_SHEET));
-  const note = await syncAndRedraw(interaction);
-  return interaction.editReply(await sheetViewFor(config, note));
-}
-
 // adm:create | adm:createModal | adm:lock | adm:regexp (see ./regExport) | adm:settings | adm:settingsModal
 // | adm:unreg[:r] | adm:unregping:<eid>[:g] | adm:unregok:<eid>[:g] | adm:move:<eid>
-// | adm:sheet | adm:sheetedit | adm:sheetnow | adm:game | adm:gamexlsx | adm:gameup | adm:gameupModal | adm:gameadd | adm:gameaddModal | adm:gameuid | adm:gameuidModal | adm:gmap[:r|:g] | adm:gmapp:<page> | adm:gmapm:<index>:<page>:<ver> | adm:gmaps:<index>:<ver> | adm:gmapsug:<ver> | adm:gmapg:<page>:<ver> | adm:gmapu:<index>:<ver> | adm:gmapdel (see ./gameMap)
+// | adm:report (see ./report) | adm:game | adm:gamexlsx | adm:gameup | adm:gameupModal | adm:gameadd | adm:gameaddModal | adm:gameuid | adm:gameuidModal | adm:gmap[:r|:g] | adm:gmapp:<page> | adm:gmapm:<index>:<page>:<ver> | adm:gmaps:<index>:<ver> | adm:gmapsug:<ver> | adm:gmapg:<page>:<ver> | adm:gmapu:<index>:<ver> | adm:gmapdel (see ./gameMap)
 // | adm:depok:<rosterId> | adm:depunlink:<rosterId> | adm:depreg:<rosterId> | adm:depmerge:<rosterId> (the "left the game, still on Discord" notice, see ./depart)
 // adm:offok:<rosterId> - ✅ Đã xử lý on the "off quá N ngày" card (admin-gated in handle): the card turns green with who handled it.
 async function onOffDone(interaction, rosterId) {
@@ -482,9 +397,9 @@ async function onOffDone(interaction, rosterId) {
 
 async function handle(interaction, parts) {
   const action = parts[1];
-  const opensModal = action === 'create' || action === 'settings' || action === 'offcfg' || action === 'gameup' || action === 'gameadd' || action === 'gameuid' || action === 'sheetedit';
+  const opensModal = action === 'create' || action === 'settings' || action === 'offcfg' || action === 'gameup' || action === 'gameadd' || action === 'gameuid' || action === 'rimp';
   // Buttons inside the ephemeral unreg list edit it in place; everything else opens a new ephemeral reply.
-  const inPlace = action === 'grenpair' || action === 'grenold' || action === 'grennew' || action === 'grenok' || (action === 'gren' && parts[2] === 'r') || action === 'sheetnow' || action === 'gmapsug' || action === 'gmapg' || action === 'gmapu' || action === 'gmapdel' || action === 'gmapp' || action === 'gmapm' || action === 'gmaps' || (action === 'gmap' && (parts[2] === 'r' || parts[2] === 'g')) || action === 'unregping' || action === 'unregok' || action === 'move' || action === 'depok' || action === 'offok' || (action === 'unreg' && parts[2] === 'r');
+  const inPlace = action === 'grenpair' || action === 'grenold' || action === 'grennew' || action === 'grenok' || (action === 'gren' && parts[2] === 'r') || action === 'gmapsug' || action === 'gmapg' || action === 'gmapu' || action === 'gmapdel' || action === 'gmapp' || action === 'gmapm' || action === 'gmaps' || (action === 'gmap' && (parts[2] === 'r' || parts[2] === 'g')) || action === 'unregping' || action === 'unregok' || action === 'move' || action === 'depok' || action === 'offok' || (action === 'unreg' && parts[2] === 'r') || action === 'rimpok' || action === 'rimpno';
   if (inPlace) await interaction.deferUpdate();
   else if (!opensModal) await interaction.deferReply({ flags: MessageFlags.Ephemeral });
 
@@ -499,6 +414,7 @@ async function handle(interaction, parts) {
     if (opensModal) return interaction.reply(eph(NO_PERMISSION));
     if (action === 'depok' || action === 'offok') return interaction.followUp(eph(NO_PERMISSION)); // the public notice stays as it is; only the clicker is told
     const unregView = action === 'unregping' || action === 'unregok' || (action === 'unreg' && parts[2] === 'r');
+    if (action === 'rimpok' || action === 'rimpno') return interaction.editReply({ content: NO_PERMISSION, components: [] });
     return unregView ? answer(interaction, buildUnregNotice(NO_PERMISSION, { back: false })) : interaction.editReply(NO_PERMISSION);
   }
   if (!config) config = await getConfigOrDefault(interaction.guildId);
@@ -516,14 +432,16 @@ async function handle(interaction, parts) {
       return onLock(interaction, config);
     case 'regexp':
       return regExport.onExport(interaction, config);
-    case 'sheet':
-      return onSheetView(interaction, config);
-    case 'sheetedit':
-      return interaction.showModal(buildSheetModal(config));
-    case 'sheetnow':
-      return onSheetNow(interaction, config);
-    case 'sheetModal':
-      return onSheetSubmit(interaction, config);
+    case 'report':
+      return report.onReport(interaction, config);
+    case 'rimp':
+      return reportImport.onOpen(interaction);
+    case 'rimpModal':
+      return reportImport.onSubmit(interaction, config);
+    case 'rimpok':
+      return reportImport.onApply(interaction, config, parts[2]);
+    case 'rimpno':
+      return reportImport.onCancel(interaction, parts[2]);
     case 'unreg':
       return onUnreg(interaction, config, parts[2] === 'r');
     case 'unregping':

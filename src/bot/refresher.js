@@ -192,13 +192,6 @@ async function retryPendingSaves() {
 const panelTimers = new Map();
 const GONE_CODES = new Set([10003, 10008]); // Unknown Channel / Unknown Message: the dashboard was deleted
 
-// The Google Sheet state shown on the dashboard: connected or not, last successful sync, last error (sheetSync keeps them in memory).
-// sheetSync requires this module, so it is required lazily here.
-function sheetState(config) {
-  const status = require('./sheetSync').getStatus(config.guildId) || {};
-  return { configured: Boolean(config.sheetId), at: status.at || null, error: status.error || null };
-}
-
 // The dashboard payload of a guild: the current event, its numbers and the last in-game roster import.
 async function buildPanelFor(guild, config) {
   const event = await warService.getCurrentEvent(config.guildId);
@@ -210,7 +203,7 @@ async function buildPanelFor(guild, config) {
   }
   const meta = await gameRosterService.latestMeta(config.guildId).catch(() => null); // count + date only, not the member list
   const headcount = await headcountService.loadHeadcount(config.guildId).catch(() => null); // official / apprentice ranks of the same roster
-  return buildPanel({ event, stats, game: meta ? { count: meta.count, at: meta.importedAt } : null, roleEmpty: roleIsEmpty(guild, config, infos), sheet: sheetState(config), headcount, rosterTarget: headcountService.targetOf(config), config });
+  return buildPanel({ event, stats, game: meta ? { count: meta.count, at: meta.importedAt } : null, roleEmpty: roleIsEmpty(guild, config, infos), headcount, rosterTarget: headcountService.targetOf(config), config });
 }
 
 // Forgets the stored ids only while they are still the ones that failed (a dashboard posted meanwhile is kept).

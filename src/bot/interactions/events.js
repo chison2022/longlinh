@@ -22,12 +22,7 @@ const { buildEventsView, buildListMessages, buildRulesMessages, buildEventPrevie
 const { defang } = require('../../services/mailService');
 const { discordTs } = require('../../utils/time');
 const { scheduleEventRefresh, refreshEventCardNow, postEventCard } = require('../refresher');
-const sheetSync = require('../sheetSync');
-const { scheduleDocSync } = require('../eventDocSync');
-// an event change refreshes the Sheet tab and the events Google Doc (each debounced on its own)
 const scheduleSync = (client, guildId) => {
-  sheetSync.scheduleSync(client, guildId);
-  scheduleDocSync(client, guildId);
 };
 const { liveRegs } = require('../liveNames');
 const { NO_PERMISSION, eph, displayNameOf } = require('./common');
@@ -113,7 +108,6 @@ async function onReply(interaction, eventId, status) {
   }
   logEvent('event', 'reply', { ...ctx, result: 'ok', ...(res.seatFreed === false ? { seat: 'not_freed', lvl: 'warn' } : {}) });
   scheduleEventRefresh(interaction.client, event._id);
-  scheduleSync(interaction.client, event.guildId);
   return interaction.editReply(`✅ Đã ghi nhận: **${eventService.REPLY_LABELS[status]}** — ${defang(event.title)}.${event.deadlineAt ? ` Đổi được tới ${discordTs(new Date(event.deadlineAt), 'f')}.` : ''}`);
 }
 
@@ -349,7 +343,6 @@ async function onDraft(interaction, config, action, draftId) {
     await eventService.deleteEvent(event._id).catch((delErr) => console.error('[events] could not remove the unposted event:', delErr.message));
     return back(`❌ Không đăng được thẻ vào <#${cardChannelId}>. Kiểm tra quyền của bot (Xem kênh, Gửi tin nhắn).`);
   }
-  scheduleSync(interaction.client, interaction.guildId);
   logEvent('event', 'create', { ...ixCtx(interaction), result: 'created', eid: String(event._id), start: value.startAt.toISOString(), deadline: value.deadlineAt.toISOString(), ...info });
   return interaction.editReply(await viewOf(interaction.guildId, { selectedId: String(event._id), note: `✅ Đã tạo **${defang(value.title)}** và đăng ở ${eventService.messageLink(posted)}` }));
 }
@@ -385,7 +378,6 @@ async function applyEdit(interaction, event, value) {
   const updated = await eventService.updateEvent(event._id, patch, { startChanged });
   if (!updated) return show('❌ Trạng thái sự kiện vừa thay đổi, hãy thử lại.');
   scheduleEventRefresh(interaction.client, event._id, 0);
-  scheduleSync(interaction.client, event.guildId);
   logEvent('event', 'edit', { ...ixCtx(interaction), eid: eventId, result: 'saved', changed, ...(reopen ? { reopened: true } : {}) });
   const yes = (await eventService.countsOf(event._id)).yes;
   const over = value.capacity && yes > value.capacity ? `\n⚠️ Đang có ${yes} người ✅, nhiều hơn số tối đa mới: giữ nguyên, chỉ chặn người đăng ký thêm.` : '';
@@ -416,7 +408,6 @@ async function onLock(interaction, eventId) {
   }
   if (!updated) return show('❌ Trạng thái sự kiện vừa thay đổi, hãy thử lại.');
   scheduleEventRefresh(interaction.client, event._id, 0);
-  scheduleSync(interaction.client, event.guildId);
   logEvent('event', 'lock', { ...ixCtx(interaction), eid: eventId, result, by: 'manual' });
   return show(note);
 }
@@ -435,7 +426,6 @@ async function cancelNow(interaction, event, via = null) {
     notice = 'failed';
     console.error('[events] cancel notice:', err.message);
   }
-  scheduleSync(interaction.client, event.guildId);
   const counts = await eventService.countsOf(event._id);
   logEvent('event', 'cancel', { ...ixCtx(interaction), eid: String(event._id), ...counts, notice, ...(via ? { via } : {}), ...(notice === 'failed' ? { lvl: 'warn' } : {}) });
   return { notice };
@@ -510,7 +500,6 @@ async function onMinExtend(interaction, eventId) {
   const updated = await eventService.extendEvent(event._id, deadlineAt);
   if (!updated) return say('❌ Trạng thái sự kiện vừa thay đổi, hãy thử lại.');
   await refreshEventCardNow(interaction.client, event._id); // the card is open again
-  scheduleSync(interaction.client, event.guildId);
   const counts = await eventService.countsOf(event._id);
   log({ result: 'ok', deadline: deadlineAt.toISOString(), yes: counts.yes });
   return interaction.editReply(buildMinNotice(updated, counts, `⏳ Đã gia hạn tới ${discordTs(deadlineAt, 'f')} · <@${interaction.user.id}>`));

@@ -188,7 +188,6 @@ function defaultConfig(guildId) {
     memberRoleId: null,
     classes: normalizeConfig({ classes: [...defaults.classes] }).classes,
     classEmojis: [],
-    sheetId: null,
     gnChannelId: null,
     gnPanelChannelId: null,
     gnPanelMessageId: null,
@@ -201,7 +200,6 @@ function defaultConfig(guildId) {
     eventAdminChannelId: null,
     eventPanelChannelId: null,
     eventPanelMessageId: null,
-    eventDocId: null,
     eventWatchChannelId: null, // posts of managers here become events (the bot answers each with a card): no fallback channel
     hangChannelId: null,
     gateEnabled: false,

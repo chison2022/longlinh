@@ -258,6 +258,7 @@ describe('loadGameNames', () => {
     db.isConnected = () => true; // pretend to be connected
     mock.method(gameRoster, 'latest', async () => ({ members: [{ name: 'Cabät' }, { name: 'Kelo' }, { name: 'Hắc Phong L…' }] }));
     mock.method(gameRoster, 'loadMappings', async () => new Map([[sid(1), 'Cabät']]));
+    mock.method(gameRoster, 'memberRoleOf', async () => null); // no guild config here
     const names = await loadGameNames(guildOf([member(1, 'Alone(Cabat)'), member(2, 'kelo'), member(3, 'HacPhongLinh')]));
     assert.deepEqual([...names], [[sid(1), 'Cabät'], [sid(2), 'Kelo']]);
     invalidateGameNames('g1');
@@ -283,6 +284,7 @@ describe('loadGameNames', () => {
         return { members: [{ name: 'Cabät' }, { name: 'Kelo' }] };
       });
       mock.method(gameRoster, 'loadMappings', async () => maps);
+    mock.method(gameRoster, 'memberRoleOf', async () => null); // no guild config here
     });
     afterEach(() => {
       db.isConnected = realIsConnected;

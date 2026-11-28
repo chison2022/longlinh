@@ -8,9 +8,6 @@ const { syncMemberName } = require('../services/registrationService');
 const { ensureMembers } = require('./memberCache');
 const { redrawAll } = require('./refresher');
 const { invalidateGameNames } = require('./gameNames');
-const { scheduleSync } = require('./sheetSync');
-const gateway = require('../services/sheets/gateway');
-const { getConfig } = require('../services/guildConfigService');
 const { onGateMemberAdd, onGateMemberRemove } = require('./gateEvents');
 const leaverRegs = require('./leaverRegs');
 const { logEvent } = require('../eventLog');
@@ -134,10 +131,6 @@ async function startBot(token, { messageContent = true } = {}) {
   client.on(Events.UserUpdate, onUserUpdate);
   for (const ev of [Events.GuildMemberAdd, Events.GuildMemberRemove]) client.on(ev, (m) => {
     invalidateGameNames(m.guild && m.guild.id); // the game-name match covers whoever is in the server
-    if (m.guild && gateway.isAvailable()) {
-      // the Discord names / ids of the sheet roster tab: only for guilds that have a sheet (cached config, no fresh DB read)
-      getConfig(m.guild.id).then((c) => c && c.sheetId && scheduleSync(client, m.guild.id), () => {});
-    }
   });
   client.on(Events.GuildMemberAdd, onGateMemberAdd); // gate: logs only, assigns nothing
   client.on(Events.GuildMemberRemove, onGateMemberRemove); // gate: a pending request of someone who left is cancelled

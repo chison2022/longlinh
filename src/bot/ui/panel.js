@@ -21,21 +21,12 @@ const PANEL_COLOR = 0x9b59b6;
 const button = (id, label, style = ButtonStyle.Secondary, disabled = false) =>
   new ButtonBuilder().setCustomId(id).setLabel(label).setStyle(style).setDisabled(disabled);
 
-// The "📊 Sheet" line of the dashboard: not connected / last error / last successful sync / connected but not synced yet.
-function sheetLine(sheet) {
-  if (!sheet || !sheet.configured) return '📊 Sheet: chưa nối';
-  if (sheet.error) return `📊 Sheet: lỗi: ${truncate(String(sheet.error).replace(/\s+/g, ' '), 120)}`;
-  if (sheet.at) return `📊 Sheet: đồng bộ ${discordTs(new Date(sheet.at), 'R')}`;
-  return '📊 Sheet: chưa đồng bộ';
-}
-
 // The admin dashboard: ONE live Components V2 message (refreshed by bot/refresher.js).
 // `event` = the current war event or null; `stats` = eventStats() of it; `game` = { count, at } of the last in-game roster import;
 // `roleEmpty` = the member role is set but nobody holds it (the member cache is complete): the "⏳ chưa đăng ký" count is left out and this is said instead.
 // `headcount` = { official, apprentice } of the latest game roster (null without a roster: no quân số line); `rosterTarget` = the wanted number of official members.
 // The customIds are the same as the first (embed) dashboard had, so an old dashboard keeps working until it is redrawn.
-// `sheet` = { configured, at?, error? } : the Google Sheet the bot feeds, its last successful sync and last failure (memory of this process).
-function buildPanel({ event = null, stats = null, game = null, roleEmpty = false, sheet = null, headcount = null, rosterTarget, config = null } = {}) {
+function buildPanel({ event = null, stats = null, game = null, roleEmpty = false, headcount = null, rosterTarget, config = null } = {}) {
   const lines = [];
   if (event && stats) {
     lines.push(`⚔️ **${truncate(event.title, 150)}** · ${STATUS_LABELS[event.status] || event.status}`);
@@ -58,7 +49,6 @@ function buildPanel({ event = null, stats = null, game = null, roleEmpty = false
   if (roleEmpty) member.push('⚠️ Role thành viên chưa có ai');
   if (game) member.push(`🎮 Game: ${game.count} người · cập nhật ${discordTs(new Date(game.at), 'R')}`);
   member.push(...headcountLines(headcount, rosterTarget));
-  member.push(sheetLine(sheet));
 
   const container = new ContainerBuilder()
     .setAccentColor(PANEL_COLOR)
@@ -77,7 +67,7 @@ function buildPanel({ event = null, stats = null, game = null, roleEmpty = false
       new ActionRowBuilder().addComponents(
         button('adm:unreg', '👥 Chưa đăng ký'),
         button('adm:game', '🎮 Thành viên game'),
-        button('adm:sheet', '📊 Google Sheet')
+        button('adm:report', '📊 Báo cáo')
       )
     )
     .addActionRowComponents(new ActionRowBuilder().addComponents(button('adm:settings', '⚙️ Cài đặt'), button('adm:offcfg', '🎚️ Ngưỡng')))
@@ -188,10 +178,6 @@ function buildEventSetupView(config, note, ctx = {}) {
     watchLine,
     adminId ? channelLine(`Kênh quản lý sự kiện${config.eventAdminChannelId ? '' : ' (mặc định: kênh admin)'}`, adminId, ctx.guild) : '⚠️ Kênh quản lý sự kiện: _chưa chọn_ (và chưa có kênh admin)',
     config.eventPanelMessageId ? '✅ Bảng quản lý đã đăng. Bấm nút bên dưới để làm mới (hoặc đăng lại nếu bị xoá).' : 'Chưa đăng bảng quản lý.',
-    config.eventDocId
-      ? `📄 Google Doc: [mở Doc](https://docs.google.com/document/d/${config.eventDocId}/edit) · bot tự ghi lại sau mỗi thay đổi (~1 phút)${ctx.docStatus && ctx.docStatus.error ? `
-⚠️ Lần ghi gần nhất lỗi: ${ctx.docStatus.error}` : ctx.docStatus && ctx.docStatus.at ? ` · lần cuối ${discordTs(ctx.docStatus.at, 'R')}` : ''}`
-      : '📄 Google Doc: _chưa nối_ (bấm 📄 Google Doc để dán link)',
   ];
   if (note) lines.push('', note);
   return {
@@ -200,7 +186,7 @@ function buildEventSetupView(config, note, ctx = {}) {
     components: [
       new ActionRowBuilder().addComponents(watch),
       new ActionRowBuilder().addComponents(admin),
-      new ActionRowBuilder().addComponents(button('setup:evpost', '📌 Đăng / làm mới bảng quản lý sự kiện', ButtonStyle.Success, !adminId), button('setup:evdoc', '📄 Google Doc'), button('setup:main', '↩ Quay lại')),
+      new ActionRowBuilder().addComponents(button('setup:evpost', '📌 Đăng / làm mới bảng quản lý sự kiện', ButtonStyle.Success, !adminId), button('setup:main', '↩ Quay lại')),
     ],
   };
 }
@@ -265,7 +251,7 @@ function buildFeaturesSetupView(config, note) {
   const lines = [
     '**🧩 Tính năng**',
     'Bật những gì bang bạn dùng, tắt phần còn lại: nút, nhắc và thông báo của tính năng tắt sẽ ẩn / ngừng (dữ liệu cũ vẫn còn).',
-    'Luôn bật: đăng ký bang chiến, 🎯 Vai trò, phái, 📋 danh sách, 👥 chưa đăng ký + nhắc, 📢 công bố, 🎮 liên kết tên + thành viên game, 📊 Google Sheet, 👥 quân số.',
+    'Luôn bật: đăng ký bang chiến, 🎯 Vai trò, phái, 📋 danh sách, 👥 chưa đăng ký + nhắc, 📢 công bố, 🎮 liên kết tên + thành viên game, 📊 Báo cáo, 👥 quân số.',
     `Đang bật: ${enabledLine(config)}`,
   ];
   if (note) lines.push('', note);

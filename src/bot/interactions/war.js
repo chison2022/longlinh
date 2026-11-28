@@ -9,7 +9,6 @@ const missions = require('../../services/missions');
 const { discordTs } = require('../../utils/time');
 const { toMessages } = require('../ui/common');
 const { scheduleRefresh } = require('../refresher');
-const { scheduleSync } = require('../sheetSync');
 const { displayNameOf, roleNamesOf } = require('./common');
 const { stylesOf, styleOf, editReplyWithEmojiFallback } = require('../classStyle');
 const { liveRegs, liveName } = require('../liveNames');
@@ -79,7 +78,6 @@ async function register(interaction, event, status, className) {
   });
   if (saved === null) return false;
   scheduleRefresh(interaction.client, event._id);
-  scheduleSync(interaction.client, event.guildId);
   return true;
 }
 
@@ -178,7 +176,6 @@ ${RESERVE_GONE}`, components: [] });
   if (open) {
     await regService.updateRegistrationClass(event._id, interaction.user.id, className, displayName);
     scheduleRefresh(interaction.client, event._id);
-    scheduleSync(interaction.client, event.guildId);
   } else if (event) {
     // Registration is over: only the saved preference changed, the registration of this war keeps its class.
     const mine = await regService.getRegistration(event._id, interaction.user.id);
@@ -228,7 +225,6 @@ async function onMissionPick(interaction, eventId) {
   if (!missions.isRoleValue(raw)) return interaction.editReply({ content: 'Lựa chọn không hợp lệ. Chọn lại.', components: [] });
   const pick = missions.normalizeRole(raw);
   const [event] = await Promise.all([loadEvent(interaction, eventId), regService.saveMemberMission(interaction.guildId, interaction.user.id, displayNameOf(interaction), pick)]);
-  scheduleSync(interaction.client, interaction.guildId); // the role column of the sheet
   logEvent('war', 'mission', { ...ixCtx(interaction), eid: eventId, pick, role: pick, status: event && event.status });
   let note = '';
   if (event && (event.status === 'published' || event.status === 'done')) note = '\n-# Đội hình trận này đã công bố nên không đổi. Vai trò được lưu cho lần sau.';
@@ -312,7 +308,6 @@ async function onTk(interaction, eventId, action) {
   } else if (action === 'tkclear') {
     await linkService.clearLinks(guildId, me);
   }
-  if (action !== 'tk') scheduleSync(interaction.client, guildId); // the Tuyến Khiên group column of the sheet
   logEvent('war', 'tk', { ...ixCtx(interaction), eid: eventId, action, ...tk });
   return showTk(interaction, notes, nonce);
 }

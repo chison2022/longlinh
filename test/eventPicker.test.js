@@ -9,8 +9,6 @@ const { assertV2Message } = require('./discordLimits');
 
 const guildConfigService = require('../src/services/guildConfigService');
 const refresher = require('../src/bot/refresher');
-const sheetSync = require('../src/bot/sheetSync');
-const eventDocSync = require('../src/bot/eventDocSync');
 const eventLog = require('../src/eventLog');
 
 let config;
@@ -20,8 +18,6 @@ refresher.scheduleEventRefresh = () => {};
 refresher.refreshEventCardNow = async () => {};
 const postCalls = [];
 refresher.postEventCard = async (client, channelId, event, opts) => (postCalls.push({ channelId, event, opts }), { ...event, channelId, messageId: 'msg-1' });
-sheetSync.scheduleSync = () => {};
-eventDocSync.scheduleDocSync = () => {};
 
 const eventService = require('../src/services/eventService');
 const events = require('../src/bot/interactions/events');

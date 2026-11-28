@@ -17,10 +17,6 @@ const { buildWelcomeModal, readWelcomeModal } = require('../ui/gateSetup');
 const { inboxOf } = require('./mailbox');
 const { NO_PERMISSION, eph } = require('./common');
 const { logEvent, ixCtx } = require('../../eventLog');
-const sheetsGateway = require('../../services/sheets/gateway');
-const eventDoc = require('../../services/sheets/eventDoc');
-const { syncDocNow, getDocStatus, docError } = require('../eventDocSync');
-const { buildEventDocModal } = require('../ui/settingsModal');
 const voiceHang = require('../voiceHang');
 
 // SHA-256 fingerprint of the installed mailbox public key (null when there is none): the owner compares it with the keygen output.
@@ -34,7 +30,7 @@ function mailKeyFingerprint() {
 async function setupView(interaction, config, note, view = null) {
   const guild = interaction.guild;
   if (view === 'gn' || view === 'feat' || view === 'adv') return buildSetupView(config, note, { guild, view });
-  if (view === 'ev') return buildSetupView(config, note, { guild, view, docStatus: getDocStatus(config.guildId), watchOn: require('../client').messageContentEnabled() }); // (lazy: client.js loads this module)
+  if (view === 'ev') return buildSetupView(config, note, { guild, view, watchOn: require('../client').messageContentEnabled() }); // (lazy: client.js loads this module)
   if (view === 'gate') return buildSetupView(config, note, { guild, view, health: gateHealth(config, guild) });
   if (view === 'voice') return buildSetupView(config, note, { guild, view, voiceStatus: voiceHang.statusLine(guild, config) });
   if (view === 'mb') return buildSetupView(config, note, { guild, view, mailReady: mailboxReady(), mailFingerprint: mailKeyFingerprint() });
@@ -58,38 +54,8 @@ async function setupView(interaction, config, note, view = null) {
 // setup:announce | setup:admin | setup:roles | setup:member | setup:postall (📌 Đăng tất cả) | setup:featview | setup:features (the 🧩 Tính năng select) | setup:advview (⚙️ Nâng cao) | setup:post | setup:gnview | setup:main | setup:gnchan | setup:gnpost
 // | setup:gateview | setup:gatechan | setup:gateadmin | setup:gatestranger | setup:gateguestrole | setup:gatetoggle | setup:gateauto | setup:gatepost | setup:gatewelcome (+ modal gatewelcomeModal) (the 🚪 Cổng vào sub-view)
 // | setup:mbview | setup:mbchan | setup:mbinbox | setup:mbpost (the 📮 Hòm thư sub-view) | setup:evview | setup:evchan | setup:evadmin | setup:evpost (the 🎉 Sự kiện sub-view)
-// 📄 Google Doc submit: empty = disconnect; else the id is checked (the bot can read it) before it is saved, then the Doc is written at once.
-// -> the note shown under the 🎉 Sự kiện view.
-async function onEventDocSubmit(interaction) {
-  const raw = String(interaction.fields.getTextInputValue('link') || '').trim();
-  if (!raw) {
-    await updateConfig(interaction.guildId, { eventDocId: null });
-    logEvent('setup', 'event_doc', { ...ixCtx(interaction), set: false });
-    return '📄 Đã ngắt Google Doc (Doc giữ nguyên nội dung cũ, bot không ghi nữa).';
-  }
-  const id = eventDoc.parseDocId(raw);
-  if (!id) return '⚠️ Link không phải Google Doc. Dạng đúng: https://docs.google.com/document/d/…/edit';
-  if (!sheetsGateway.isAvailable()) return `⚠️ ${sheetsGateway.NO_KEY_HINT()}`;
-  try {
-    await sheetsGateway.getClient().docsGet(id);
-  } catch (err) {
-    logEvent('setup', 'event_doc', { ...ixCtx(interaction), set: false, err, lvl: 'warn' });
-    return `⚠️ ${docError(err)}`;
-  }
-  await updateConfig(interaction.guildId, { eventDocId: id });
-  const res = await syncDocNow(interaction.client, interaction.guildId, 'setup');
-  logEvent('setup', 'event_doc', { ...ixCtx(interaction), set: true, ok: res.ok });
-  return res.ok ? `✅ Đã nối Google Doc và ghi ${res.events} sự kiện. Từ giờ bot tự cập nhật Doc sau mỗi thay đổi (~1 phút).` : `⚠️ Đã lưu link nhưng ghi lỗi: ${res.message}`;
-}
-
 // (all admin-gated: the member side of the name link is gn:*, see ./gameName)
 async function handle(interaction, parts) {
-  if (parts[1] === 'evdoc') {
-    // the 📄 Google Doc button opens a modal: it must be the first answer, so the admin check comes first
-    const current = await getOrCreateConfig(interaction.guildId);
-    if (!isAdmin(interaction.member, current, interaction.memberPermissions)) return interaction.reply(eph(NO_PERMISSION));
-    return interaction.showModal(buildEventDocModal(current, sheetsGateway.accountEmail()));
-  }
   if (parts[1] === 'gatewelcome') {
     // the ✏️ Lời chào button opens a modal: it must be the first answer, so the admin check comes first
     const current = await getOrCreateConfig(interaction.guildId);
@@ -213,12 +179,6 @@ async function handle(interaction, parts) {
       config = await updateConfig(interaction.guildId, { eventAdminChannelId: values[0] || null });
       logEvent('setup', 'channel_set', { ...ixCtx(interaction), select: 'evadmin', set: Boolean(values[0]) });
       break;
-    case 'evdocModal': {
-      view = 'ev';
-      note = await onEventDocSubmit(interaction);
-      config = await getOrCreateConfig(interaction.guildId);
-      break;
-    }
     case 'evpost':
       view = 'ev';
       note = await postEventPanel(interaction, config);

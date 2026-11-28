@@ -1,6 +1,5 @@
 // Posts the war lineups the Activity asked for. Every 20 s: take the pending requests from the Activity's own database, render the PNG table, post it with
-// the "Xem PT của tôi" button, mark the war published (registration closes, the war message and dashboard refresh) and write the
-// Google Sheet tab. A Sheet failure never fails the post: it is kept as the lineup's publish_error. Runs inside the bot process
+// the "Xem PT của tôi" button, mark the war published (registration closes, the war message and dashboard refresh). Runs inside the bot process
 // (single instance), where an in-process flag keeps two overlapping runs from posting the same lineup twice.
 const warService = require('../services/warService');
 const lineupService = require('../services/lineupService');
@@ -9,11 +8,8 @@ const { plainClass } = require('../services/lineupStyle');
 const { getConfig } = require('../services/guildConfigService');
 const actBridge = require('../bot/actBridge');
 const { buildLineupPost } = require('../bot/ui/lineupPost');
-const { buildLineupTab, LINEUP_TAB } = require('../services/sheets/lineupTab');
 const { formatWarWindow } = warService;
 const refresher = require('../bot/refresher');
-const gateway = require('../services/sheets/gateway');
-const { writeManagedTab } = require('../services/sheets/managedTab');
 const { logEvent } = require('../eventLog');
 
 // How often the Activity's database is looked at. Neon sleeps when nothing talks to it, so the poll is as rare as it can be:
@@ -74,17 +70,13 @@ async function finishPost(client, row, war, config, done, { snapshotAt, backoffM
     refresher.scheduleRefresh(client, war._id, 0);
     refresher.schedulePanelRefresh(client, war.guildId);
     if (!pub.ok || !pub.value) warning = 'Đã đăng nhưng trạng thái bang chiến không đổi (có thể vừa kết thúc).';
-    if (config.sheetId && gateway.isAvailable()) {
-      const sheet = await retrying('sheet', () => writeManagedTab(gateway.getClient(), config.sheetId, buildLineupTab({ warId, layout: done.layout, people: done.people, notes: done.notes })), backoffMs, 2);
-      if (!sheet.ok) warning = `Đã đăng nhưng chưa ghi được tab ${LINEUP_TAB}: ${gateway.describeError(sheet.err)}`;
-    }
     done.bookkept = true;
     done.warning = warning;
   }
   const marked = await retrying('markPublished', () => lineupService.markPublished(warId, row.version, row.publishRequestedAt, warning, done.snapshot), backoffMs);
   if (marked.ok) served.delete(key);
   else logEvent('lineup', 'mark_failed', { eid: warId, guild: row.guildId, err: marked.err, lvl: 'error' }); // stays in `served`: the next run retries only this
-  logEvent('lineup', 'publish', { eid: warId, guild: war.guildId, result: 'posted', version: row.version, sheet: warning ? 'warn' : config.sheetId ? 'ok' : 'off', marked: marked.ok });
+  logEvent('lineup', 'publish', { eid: warId, guild: war.guildId, result: 'posted', version: row.version, marked: marked.ok });
 }
 
 // One pending publish. -> 'posted' | 'failed'. Throws nothing. Before the message is sent a problem is an error the admin sees; after

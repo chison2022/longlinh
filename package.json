@@ -1,7 +1,7 @@
 {
   "name": "longlinh",
   "version": "1.0.0",
-  "description": "Bot Discord quản lý bang hội Nghịch Thủy Hàn: bang chiến, danh sách thành viên, sự kiện, hòm thư, Google Sheet",
+  "description": "Bot Discord quản lý bang hội Nghịch Thủy Hàn: bang chiến, danh sách thành viên, sự kiện, hòm thư, báo cáo",
   "main": "app.js",
   "scripts": {
     "start": "node app.js",

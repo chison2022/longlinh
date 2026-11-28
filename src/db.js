@@ -144,6 +144,16 @@ function makeDb() {
     'create unique index if not exists guild_events_source on guild_events (guild_id, source_message_id) where source_message_id is not null',
     'alter table guild_events alter column start_at drop not null', // an event opened from a post without a time (2026-11-19)
     'alter table guild_events alter column deadline_at drop not null',
+    'alter table attendance_entries add column if not exists round smallint not null default 1', // an evening with two rounds (2026-11-26)
+    'alter table game_characters add column if not exists note text', // the managers' note from the 📊 Báo cáo page (2026-11-27)
+    'alter table game_characters add column if not exists note_by text',
+    'alter table game_characters add column if not exists note_at timestamptz',
+    `do $$ begin
+       if not exists (select 1 from pg_constraint where conname = 'attendance_entries_pkey' and array_length(conkey, 1) = 3) then
+         alter table attendance_entries drop constraint if exists attendance_entries_pkey;
+         alter table attendance_entries add primary key (war_id, round, seen_name);
+       end if;
+     end $$`,
   ];
 
   async function ensureSchema() {

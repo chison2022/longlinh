@@ -236,7 +236,7 @@ describe('old buttons of a switched-off feature (router)', () => {
   });
   it('the core is never gated, whatever the toggles: registration, 🎭 phái, 📋, 🎯, 📢, the dashboard', async () => {
     store.set(G, cfg({ features: ALL_OFF }));
-    const core = ['war:st:e1:join', 'war:st:e1:absent', 'war:chg:e1', 'war:cls:e1:x', 'war:list:e1', 'war:mis:e1', 'war:mispick:e1', 'adm:unreg', 'adm:game', 'adm:sheet', 'tm:pub:e1'];
+    const core = ['war:st:e1:join', 'war:st:e1:absent', 'war:chg:e1', 'war:cls:e1:x', 'war:list:e1', 'war:mis:e1', 'war:mispick:e1', 'adm:unreg', 'adm:game', 'adm:sheet', 'adm:report', 'tm:pub:e1'];
     for (const id of core) assert.deepEqual(await click(id), [], id);
     assert.deepEqual(handlerCalls, core);
   });
@@ -434,40 +434,6 @@ describe('/setup 🧩 Tính năng sub-view', () => {
     assert.equal(store.get(G).gateEnabled, true);
     assert.equal(isOn(store.get(G), 'gate'), true);
     assert.equal(store.get(G).features.tuyenKhien, true, 'the other toggles are kept');
-  });
-  it('📄 Google Doc: the button opens the link form (admin only); a bad link / a Doc the bot cannot open is refused and NOT saved; a good one is saved and written at once; empty disconnects', async () => {
-    const gateway = require('../src/services/sheets/gateway');
-    const DOC = '1AbCdEfGhIjKlMnOpQrStUvWxYz_0123456789';
-    store.set(G, cfg({ features: { events: true } }));
-    const open = adminIx('setup:evdoc', { reply: async () => {}, showModal: async (m) => open.log.push(['showModal', m]) });
-    await realSetupHandle(open.i, ['setup', 'evdoc']);
-    assert.equal(open.log[0][1].toJSON().custom_id, 'setup:evdocModal');
-    const submit = async (link) => {
-      const x = adminIx('setup:evdocModal', { fields: { getTextInputValue: () => link } });
-      await realSetupHandle(x.i, ['setup', 'evdocModal']);
-      return lastView(x.log).content;
-    };
-    assert.match(await submit('https://docs.google.com/spreadsheets/d/abc/edit'), /không phải Google Doc/);
-    assert.ok(!store.get(G).eventDocId);
-    const writes = [];
-    let fail = { status: 403, message: 'The caller does not have permission' };
-    gateway.setClient({ email: () => 'bot@x.iam.gserviceaccount.com', docsGet: async () => { if (fail) throw fail; return { title: 'T', body: { content: [{ startIndex: 0, endIndex: 1 }, { startIndex: 1, endIndex: 2 }] } }; }, docsBatchUpdate: async (id, r) => writes.push([id, r]) });
-    try {
-      assert.match(await submit(`https://docs.google.com/document/d/${DOC}/edit`), /Người chỉnh sửa/);
-      assert.ok(!store.get(G).eventDocId, 'not saved when the bot cannot open it');
-      fail = null;
-      mock.method(eventService, 'listForSheet', async () => ({ items: [], any: false }));
-      const ok = await submit(`https://docs.google.com/document/d/${DOC}/edit?tab=t.0`);
-      assert.match(ok, /Đã nối Google Doc và ghi 0 sự kiện/);
-      assert.equal(store.get(G).eventDocId, DOC);
-      assert.ok(writes.length >= 1 && writes.every(([id]) => id === DOC), 'written at once');
-      assert.match(ok, /📄 Google Doc: \[mở Doc\]/);
-      assert.match(await submit(''), /Đã ngắt Google Doc/);
-      assert.equal(store.get(G).eventDocId, null);
-    } finally {
-      gateway.setClient(null);
-      mock.restoreAll();
-    }
   });
   it('the 🤖/✋ button of the 🚪 sub-view flips gateAutoApprove (on by default) and the view shows the state', async () => {
     store.set(G, cfg({ features: { gate: true } }));

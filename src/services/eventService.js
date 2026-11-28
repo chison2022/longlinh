@@ -13,7 +13,7 @@ const CATEGORIES = defaults.eventCategories;
 const DONE_AFTER_START_MS = 6 * HOUR; // an event without an end time is over 6 h after it started
 const UNTIMED_DONE_MS = 7 * 24 * HOUR; // an event without any time is over 7 days after it was made
 const DONE_AFTER_END_MS = HOUR; // ... with one, 1 h after it ended
-const SHEET_DAYS = 30; // the sheet tab keeps events of the last 30 days plus the upcoming ones
+const SHEET_DAYS = 30; // the report tab keeps events of the last 30 days plus the upcoming ones
 const MANUAL_REMIND_COOLDOWN_MS = 10 * MINUTE;
 const MIN_NOTICE_GRACE_MS = HOUR; // the shortfall notice may still fire up to 1 h after the start (deadline == start is the default)
 const MAX_USERS_PER_REMIND = 90; // a reminder message pings at most this many people (Discord allows 100 allowed users)

@@ -11,8 +11,6 @@ const { discordTs } = require('../utils/time');
 const { defang } = require('../services/mailService');
 const { ensureMembers } = require('../bot/memberCache');
 const { scheduleRefresh, scheduleEventRefresh, schedulePanelRefresh, postWarMessage, hasPendingSave, retryPendingSaves } = require('../bot/refresher');
-const { scheduleSync } = require('../bot/sheetSync');
-const { scheduleDocSync } = require('../bot/eventDocSync');
 const lineupPublisher = require('./lineupPublisher');
 const actBridge = require('../bot/actBridge');
 const openPing = require('../bot/openPing');
@@ -182,7 +180,6 @@ async function autoCreate(client, now) {
     console.log(`[scheduler] ${verb} "${event.title}" in guild ${config.guildId}`);
     logEvent('sched', 'create', { result, eid: String(event._id), guild: config.guildId, idSaved: posted.saved !== false });
     schedulePanelRefresh(client, config.guildId); // the dashboard shows the new event
-    scheduleSync(client, config.guildId, 0, 'created'); // the sheet switches to the new war
     await openPing.sendOpenPing(client, config, posted).catch((err) => console.error('[scheduler] open ping:', err && err.message)); // never affects the war post
   }
   await each('create', configs, async (config) => {
@@ -226,8 +223,6 @@ async function lockDueEvents(client, now) {
     if (await eventService.lockEvent(e._id)) {
       logEvent('event', 'lock', { eid: String(e._id), guild: e.guildId, result: 'locked', by: 'auto' });
       scheduleEventRefresh(client, e._id, 0);
-      scheduleSync(client, e.guildId); // the sheet's event status
-      scheduleDocSync(client, e.guildId); // ... and the events Google Doc
     }
   });
 }
@@ -263,7 +258,6 @@ async function finishDueEvents(client, now) {
     if (await eventService.markDone(e._id)) {
       logEvent('event', 'done', { eid: String(e._id), guild: e.guildId });
       scheduleEventRefresh(client, e._id, 0);
-      scheduleSync(client, e.guildId);
     }
   });
 }

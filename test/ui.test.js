@@ -292,16 +292,15 @@ describe('buildPanel (live V2 dashboard)', () => {
     assert.match(v2.text, /### 🏯 Bảng điều khiển/);
     assert.match(v2.text, /Chưa có bang chiến tuần này/);
     assert.match(v2.text, /-# Chỉ quản lý dùng được các nút này\./);
-    assert.deepEqual(idsOf(v2), ['adm:create', 'adm:lock', 'tm:pub', 'adm:regexp', 'adm:unreg', 'adm:game', 'adm:sheet', 'adm:settings', 'adm:offcfg']);
+    assert.deepEqual(idsOf(v2), ['adm:create', 'adm:lock', 'tm:pub', 'adm:regexp', 'adm:unreg', 'adm:game', 'adm:report', 'adm:settings', 'adm:offcfg']);
     for (const gone of ['adm:export', 'adm:roster', 'adm:sheetsync']) assert.ok(!idsOf(v2).includes(gone), `${gone} left the dashboard`);
-    assert.deepEqual(v2.json[0].components.filter((c) => c.type === 1).map((r) => r.components.map((b) => b.label)), [['⚔️ Tạo bang chiến', '🔒 Chốt', '📢 Công bố', '📋 Dữ liệu đăng ký'], ['👥 Chưa đăng ký', '🎮 Thành viên game', '📊 Google Sheet'], ['⚙️ Cài đặt', '🎚️ Ngưỡng']], 'rows of at most 4 buttons (the retired ⚖️ / 🎲 stay off even with an old config)');
-    assert.match(v2.text, /📊 Sheet: chưa nối/);
+    assert.deepEqual(v2.json[0].components.filter((c) => c.type === 1).map((r) => r.components.map((b) => b.label)), [['⚔️ Tạo bang chiến', '🔒 Chốt', '📢 Công bố', '📋 Dữ liệu đăng ký'], ['👥 Chưa đăng ký', '🎮 Thành viên game', '📊 Báo cáo'], ['⚙️ Cài đặt', '🎚️ Ngưỡng']], 'rows of at most 4 buttons (the retired ⚖️ / 🎲 stay off even with an old config)');
     assert.ok(!idsOf(v2).includes('adm:teams'), 'no Chia đội button any more');
     assert.ok(!v2.text.includes('Chia đội') && !v2.text.includes('Tự chia'));
     const disabled = (id) => v2.buttons.find((b) => b.custom_id === id).disabled === true;
     assert.equal(disabled('adm:create'), false);
     for (const id of ['adm:lock', 'tm:pub', 'adm:regexp']) assert.equal(disabled(id), true, id);
-    assert.equal(disabled('adm:sheet'), false);
+    assert.equal(disabled('adm:report'), false);
     assert.ok(!v2.text.includes('Game:'), 'no roster import -> no game line');
   });
   it('open event: title, status, deadline, counts, warnings; "Chốt" enabled', () => {
@@ -316,12 +315,6 @@ describe('buildPanel (live V2 dashboard)', () => {
     const pub = v2.buttons.find((b) => b.custom_id === `tm:pub:${event._id}`);
     assert.equal(pub.label, '📢 Công bố');
     assert.ok(!pub.disabled);
-    const sheetText = (sheet) => assertV2Message(buildPanel({ event, stats: statsFor(event, regs), sheet })).text;
-    assert.match(sheetText({ configured: true }), /📊 Sheet: chưa đồng bộ/);
-    assert.match(sheetText({ configured: true, at: NOW }), /📊 Sheet: đồng bộ <t:\d+:R>/);
-    assert.match(sheetText({ configured: true, at: NOW, error: 'Chưa chia sẻ quyền\nEditor' }), /📊 Sheet: lỗi: Chưa chia sẻ quyền Editor/);
-    assert.match(sheetText({ configured: false }), /📊 Sheet: chưa nối/);
-    assert.ok(sheetText({ configured: true, error: 'x'.repeat(500) }).length < 900, 'a long error is cut');
     const done = assertV2Message(buildPanel({ event: makeEvent({ status: 'done' }), stats: statsFor(makeEvent({ status: 'done' }), regs) }));
     assert.ok(done.buttons.find((b) => b.custom_id === `tm:pub:${event._id}`).disabled, 'a finished war cannot be published');
   });

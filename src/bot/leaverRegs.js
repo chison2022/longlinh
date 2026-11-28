@@ -5,7 +5,6 @@ const warService = require('../services/warService');
 const regService = require('../services/registrationService');
 const { ensureMembers } = require('./memberCache');
 const { scheduleRefresh, schedulePanelRefresh } = require('./refresher');
-const { scheduleSync } = require('./sheetSync');
 const { logEvent } = require('../eventLog');
 
 const ACTIVE = new Set(['open', 'locked']);
@@ -25,7 +24,6 @@ async function dropFromActiveWars(client, guildId, pick, reason) {
   }
   if (out.length && client) {
     schedulePanelRefresh(client, guildId);
-    scheduleSync(client, guildId);
   }
   return out;
 }

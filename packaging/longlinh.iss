@@ -56,8 +56,6 @@ Name: "power"; Description: "Giữ máy không ngủ, đóng nắp laptop vẫn 
 [Files]
 Source: "{#StageDir}\LongLinh.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#StageDir}\.env"; DestDir: "{app}"; Flags: ignoreversion
-; google-key.json: the (secret) service-account key of the Google Sheets sync; only when the builder had one next to the .env
-Source: "{#StageDir}\google-key.json"; DestDir: "{app}"; Flags: ignoreversion skipifsourcedoesntexist
 Source: "{#StageDir}\assets\fonts\*"; DestDir: "{app}\assets\fonts"; Flags: ignoreversion recursesubdirs
 ; the PostgreSQL CA certificate (PG_CA in the .env, public): copied by build.js next to the .env
 Source: "{#StageDir}\certs\*"; DestDir: "{app}\certs"; Flags: ignoreversion recursesubdirs skipifsourcedoesntexist
@@ -75,7 +73,6 @@ Name: "{autoprograms}\Long Linh\Hướng dẫn"; Filename: "{app}\HUONG-DAN.txt"
 
 [UninstallDelete]
 Type: files; Name: "{app}\.env"
-Type: files; Name: "{app}\google-key.json"
 Type: files; Name: "{app}\port.txt"
 Type: filesandordirs; Name: "{app}\assets"
 Type: filesandordirs; Name: "{app}\tools"
@@ -310,7 +307,6 @@ end;
 procedure CurStepChanged(CurStep: TSetupStep);
 var
   envFile: String;
-  keyFile: String;
   taskOk: Boolean;
 begin
   if CurStep <> ssPostInstall then Exit;
@@ -323,17 +319,6 @@ begin
     PostInstallFailed := True;
     RaiseException('Không khoá được quyền file .env (icacls lỗi) - đã xoá .env và dừng cài đặt. Bot đang TẮT. Hãy chạy lại bộ cài bằng quyền quản trị.');
   end;
-
-  // google-key.json (when shipped) = a secret like the .env: same ACL, same abort on failure.
-  keyFile := ExpandConstant('{app}\google-key.json');
-  if FileExists(keyFile) then
-    if not Icacls(AddQuotes(keyFile) + ' /reset /L', 'ACL google-key.json reset')
-       or not Icacls(AddQuotes(keyFile) + ' /inheritance:r /grant:r ' + SID_ADMINS + ':F ' + SID_SYSTEM + ':F ' + SID_LOCALSERVICE + ':R /L', 'ACL google-key.json') then begin
-      DeleteFile(keyFile);
-      DeleteFile(envFile);
-      PostInstallFailed := True;
-      RaiseException('Không khoá được quyền file google-key.json (icacls lỗi) - đã xoá khoá và dừng cài đặt. Bot đang TẮT. Hãy chạy lại bộ cài bằng quyền quản trị.');
-    end;
 
   // Now that the .env is locked, let normal users read/run the rest of the install dir (status.cmd, port.txt etc.). The .env does
   // not inherit this (its inheritance was removed).
