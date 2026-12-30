@@ -529,7 +529,7 @@ async function renameCharacter(guildId, oldId, newId) {
     if (newLink && !oldLink) await db.q('update character_links set character_id = $1 where character_id = $2', [old.id, neu.id]);
     else if (newLink) await db.q('delete from character_links where character_id = $1', [neu.id]);
     const n = await db.one(`select name, name_key, rank, class_name, days_in_guild, status, off_days, last_import_id, position from game_characters where id = $1`, [neu.id]);
-    await db.q('update attendance_entries set character_id = $1 where character_id = $2', [old.id, neu.id]);
+    await db.q('update attendance_entries set character_id = $1 where guild_id = $3 and character_id = $2', [old.id, neu.id, guildId]);
     await db.q('update gate_requests set character_id = $1 where character_id = $2', [old.id, neu.id]);
     // the in-game ID follows the character: the old row's, else the one the new row had. Cleared on both rows first, so the
     // unique index never sees two holders; dropped (not an error) when some other character holds it.

@@ -80,7 +80,7 @@ async function planChanges(guildId, changes, { match, people, classes = [], name
   const uidTo = new Map(changes.filter((c) => c.op === 'uid').map((c) => [gameRoster.nameKey(c.game), c.to])); // the ID each character gets in this file
   const plainClasses = new Set(classes.map((c) => plainClass(c) || c));
   const warIds = [...new Set(changes.filter((c) => c.op === 'attend').map((c) => WAR_KEY.exec(c.war)[1]))];
-  const wars = warIds.length ? await db.q('select id, attendance_at from war_events where guild_id = $1 and id = any($2)', [guildId, warIds]) : [];
+  const wars = warIds.length ? await db.q('select w.id, exists (select 1 from attendance_imports i where i.war_id = w.id) as imported from war_events w where w.guild_id = $1 and w.id = any($2)', [guildId, warIds]) : [];
   const warOf = new Map(wars.map((w) => [w.id, w]));
   const out = [];
   for (const c of changes) {
@@ -124,11 +124,11 @@ async function planChanges(guildId, changes, { match, people, classes = [], name
       const [, warId, r] = WAR_KEY.exec(c.war);
       const war = warOf.get(warId);
       if (!war) skip('không tìm thấy trận này');
-      else if (!war.attendance_at) skip('trận này chưa có kết quả nhập từ video');
+      else if (!war.imported) skip('trận này chưa có kết quả nhập từ video');
       else if (!curLink) skip('chưa ghép Discord nên không ghi được chuyên cần');
       else if (relinked.has(gameRoster.nameKey(ch.name))) skip('file này đổi cả Discord của nhân vật: nạp xong, tạo báo cáo mới rồi sửa chuyên cần sau');
       else {
-        const came = Boolean(await db.one('select 1 as x from attendance_entries a join discord_members m on m.id = a.member_id where a.war_id = $1 and a.round = $2 and m.guild_id = $3 and m.discord_id = $4', [warId, Number(r || 1), guildId, curLink]));
+        const came = Boolean(await db.one('select 1 as x from attendance_entries a join discord_members m on m.id = a.member_id where a.guild_id = $3 and a.war_id = $1 and a.round = $2 and m.discord_id = $4', [warId, Number(r || 1), guildId, curLink]));
         if (came !== c.from) skip(`chuyên cần trận này đã đổi sau lúc tạo báo cáo`);
         else out.push({ change: c, ok: true, discordId: curLink, warId, round: Number(r || 1), characterId: ch.id });
       }
@@ -179,15 +179,15 @@ async function applyChanges(guildId, items, { by, displayName = () => undefined 
         await db.q('update game_characters set note = $3, note_by = $4, note_at = now() where guild_id = $1 and name_key = $2 and left_at is null', [guildId, gameRoster.storedKey(c.game), c.to || null, by]);
       } else if (c.op === 'attend' && c.to) {
         const mid = await memberStore.memberId(guildId, it.discordId);
-        const own = await db.one('select seen_name from attendance_entries where war_id = $1 and round = $2 and character_id = $3 limit 1', [it.warId, it.round, it.characterId]);
+        const own = await db.one('select seen_name from attendance_entries where guild_id = $4 and war_id = $1 and round = $2 and character_id = $3 limit 1', [it.warId, it.round, it.characterId, guildId]);
         if (own) await db.q("update attendance_entries set member_id = $4, how = 'link' where war_id = $1 and round = $2 and seen_name = $3", [it.warId, it.round, own.seen_name, mid]);
         else await db.q(
-          `insert into attendance_entries (war_id, round, seen_name, character_id, member_id, how, stats) values ($1, $2, $3, $4, $5, 'link', $6)
+          `insert into attendance_entries (guild_id, war_id, round, seen_name, character_id, member_id, how, stats) values ($7, $1, $2, $3, $4, $5, 'link', $6)
            on conflict (war_id, round, seen_name) do update set character_id = excluded.character_id, member_id = excluded.member_id, how = 'link'`,
-          [it.warId, it.round, c.game, it.characterId, mid, JSON.stringify({ sua: by })]
+          [it.warId, it.round, c.game, it.characterId, mid, JSON.stringify({ sua: by }), guildId]
         );
       } else if (c.op === 'attend') {
-        await db.q('delete from attendance_entries a using discord_members m where m.id = a.member_id and a.war_id = $1 and a.round = $2 and m.guild_id = $3 and m.discord_id = $4', [it.warId, it.round, guildId, it.discordId]);
+        await db.q('delete from attendance_entries a using discord_members m where m.id = a.member_id and a.guild_id = $3 and a.war_id = $1 and a.round = $2 and m.discord_id = $4', [it.warId, it.round, guildId, it.discordId]);
       }
       done.push({ change: c, ok: true });
     } catch (err) {

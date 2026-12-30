@@ -2,6 +2,7 @@
 // file (bot/interactions/regExport) is the only caller.
 const db = require('../db');
 const linkService = require('./linkService');
+const { LINKS_OF_M } = require('./members');
 
 // THE joiner list of a war (everything the board shows about a person): the 'join' registrations in sign-up order ->
 // [{ id (Discord id), name (in-game name when linked, else Discord name), discordName, linked, gameClass, className (class chosen at
@@ -10,7 +11,7 @@ async function listJoiners(warId) {
   if (!db.isId(String(warId))) return [];
   const rows = await db.q(
     `select m.discord_id as id, m.display_name as "discordName", r.class_name as "className", m.mission_pref as "rolePref", r.created_at as "createdAt",
-            m.tk_partners as links, g.name as "gameName", g.class_name as "gameClass"
+            ${LINKS_OF_M} as links, g.name as "gameName", g.class_name as "gameClass"
        from registrations r join discord_members m on m.id = r.member_id
        left join character_links l on l.member_id = m.id
        left join game_characters g on g.id = l.character_id

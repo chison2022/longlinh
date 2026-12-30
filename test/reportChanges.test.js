@@ -150,13 +150,20 @@ describe('planChanges + applyChanges', () => {
 
   it('"came" for a character whose screen row has another seen name updates that row (no second row)', async () => {
     const chi = await db.one("select id from game_characters where guild_id = $1 and name = 'Chi'", [G]);
-    await db.q("insert into attendance_entries (war_id, round, seen_name, character_id, member_id, how) values ($1, 1, 'Chi_ocr', $2, null, 'none')", [W, chi.id]);
+    await db.q("insert into attendance_entries (guild_id, war_id, round, seen_name, character_id, member_id, how) values ($3, $1, 1, 'Chi_ocr', $2, null, 'none')", [W, chi.id, G]);
     await gr.setMappings(G, [{ discordId: sid(3), gameName: 'Chi' }]);
     const items = await plan(rc.parseChangesFile(file([{ op: 'attend', game: 'Chi', war: W, label: '21/11', from: false, to: true }]), G).changes);
     assert.ok(items[0].ok, items[0].reason);
     await rc.applyChanges(G, items, { by: sid(9) });
     const rows = await db.q('select seen_name, member_id from attendance_entries where war_id = $1 and character_id = $2', [W, chi.id]);
     assert.deepEqual(rows.map((r) => [r.seen_name, r.member_id]), [['Chi_ocr', await memberStore.memberId(G, sid(3))]]);
+  });
+
+  it('attendance of a war with no imported result screen is skipped', async () => {
+    const W2 = 'b00000000000000000000002';
+    await db.q(`insert into war_events (id, guild_id, title, start_at, deadline_at, status) values ($1, $2, 'T7 28/11', '2026-11-28T13:00:00Z', '2026-11-28T05:00:00Z', 'done')`, [W2, G]);
+    const items = await plan(rc.parseChangesFile(file([{ op: 'attend', game: 'An', war: W2, label: '28/11', from: false, to: true }]), G).changes);
+    assert.deepEqual([items[0].ok, items[0].reason], [false, 'trận này chưa có kết quả nhập từ video']);
   });
 
   it('describe(): one readable line per change', () => {

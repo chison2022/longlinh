@@ -135,39 +135,93 @@ function planLinks(members, me, picks, shown = null) {
 // ---------- db ----------
 
 // Members of the guild that carry the passive, declared somebody or stated a mission wish (all that group building and the
-// mission split need; the wishes are read with missions.prefsOf).
+// mission split need; the wishes are read with missions.prefsOf). `links` = declared partners' Discord ids in list order.
 function loadMembers(guildId) {
   return db.q(
-    `select discord_id as "discordId", display_name as "displayName", tuyen_khien as "tuyenKhien", tk_partners as links, mission_pref as "missionPref"
-     from discord_members where guild_id = $1 and (tuyen_khien or cardinality(tk_partners) > 0 or mission_pref <> 'any')`,
+    `select m.discord_id as "discordId", m.display_name as "displayName", m.tuyen_khien as "tuyenKhien", ${memberStore.LINKS_OF_M} as links, m.mission_pref as "missionPref"
+     from discord_members m where m.guild_id = $1 and (m.tuyen_khien or m.mission_pref <> 'any' or exists (select 1 from tk_links t where t.member_id = m.id))`,
     [guildId]
   );
 }
 
-// Apply a panel pick (see planLinks; `shown` = ids the menu displayed). Returns { links, rejected }. Runs in one transaction that
-// locks my row first, and my list is rebuilt from the stored one (removed ones out, new picks first, capped), so a concurrent change
-// is never overwritten.
-async function setLinks(guildId, discordId, picks, shown = null) {
-  return db.tx(async () => {
-    const mid = await memberStore.memberId(guildId, discordId);
-    const mine = await db.one('select tk_partners from discord_members where id = $1 for update', [mid]);
-    const plan = planLinks(await loadMembers(guildId), discordId, picks, shown);
-    if (plan.unlink.length) await db.q('update discord_members set tk_partners = array_remove(tk_partners, $3) where guild_id = $1 and discord_id = any($2)', [guildId, plan.unlink, discordId]);
-    // only the NEW picks are added; links kept from before come from the stored row, so a concurrent removal sticks
-    const add = plan.accepted.filter((id) => !plan.unlink.includes(id));
-    const keep = (mine.tk_partners || []).filter((id) => !plan.unlink.includes(id) && !add.includes(id));
-    const links = [...add, ...keep].slice(0, MAX_LINKS);
-    await db.q('update discord_members set tk_partners = $2 where id = $1', [mid, links]);
-    return { links, rejected: plan.rejected };
-  });
+// The declared partners of row `mid`, Discord ids in list order.
+async function storedLinks(mid) {
+  const rows = await db.q('select p.discord_id as id from tk_links t join discord_members p on p.id = t.partner_id where t.member_id = $1 order by t.position', [mid]);
+  return rows.map((r) => r.id);
 }
 
-// Remove every link of `discordId` in both directions.
+// Locking rule: a member's list (its tk_links rows) is only changed while that member's discord_members row is locked. setLinks
+// locks its own row and rewrites its list from the stored rows; removing me from someone else's list first locks THAT member's
+// row, so it waits for (or is waited on by) that member's own setLinks and the removal is never undone by a stale rewrite.
+// The locks are `for no key update`: they block each other but not the key-share lock the tk_links foreign key check takes on a
+// partner's row, so two members linking each other at the same moment do not deadlock.
+
+// Two people changing links that involve each other at the same moment lock the same rows in opposite order; PostgreSQL aborts one
+// (40P01, nothing written). Run it once more: by then the other has committed. Only for a top-level call (inside an outer
+// transaction the retry fails too, as that transaction is already aborted).
+async function onceMoreOnDeadlock(fn) {
+  try {
+    return await fn();
+  } catch (err) {
+    if (err && err.code === '40P01') return fn();
+    throw err;
+  }
+}
+
+// Member row ids of these Discord ids in the guild, created when missing, without locking existing rows. -> Map discordId -> id
+async function memberIdsOf(guildId, discordIds) {
+  if (!discordIds.length) return new Map();
+  await db.q(`insert into discord_members (guild_id, discord_id) select $1, unnest($2::text[]) on conflict (guild_id, discord_id) do nothing`, [guildId, discordIds]);
+  const rows = await db.q('select id, discord_id from discord_members where guild_id = $1 and discord_id = any($2)', [guildId, discordIds]);
+  return new Map(rows.map((r) => [r.discord_id, r.id]));
+}
+
+// Apply a panel pick (see planLinks; `shown` = ids the menu displayed). Returns { links, rejected }. Runs in one transaction that
+// locks my row first, and my list is rebuilt from the stored one (removed ones out, new picks first, capped); the people whose list
+// drops me are locked before their rows are deleted (rule above), so a concurrent change is never overwritten. A partner with no
+// member row yet (picked from the Discord member menu) gets one.
+async function setLinks(guildId, discordId, picks, shown = null) {
+  return onceMoreOnDeadlock(() => db.tx(async () => {
+    const mid = await memberStore.memberId(guildId, discordId);
+    await db.one('select id from discord_members where id = $1 for no key update', [mid]);
+    const stored = await storedLinks(mid);
+    const plan = planLinks(await loadMembers(guildId), discordId, picks, shown);
+    if (plan.unlink.length) {
+      await db.q('select id from discord_members where guild_id = $1 and discord_id = any($2) order by id for no key update', [guildId, plan.unlink]);
+      await db.q(
+        'delete from tk_links t using discord_members p where t.member_id = p.id and t.partner_id = $3 and p.guild_id = $1 and p.discord_id = any($2)',
+        [guildId, plan.unlink, mid]
+      );
+    }
+    // only the NEW picks are added; links kept from before come from the stored rows, so a concurrent removal sticks
+    const add = plan.accepted.filter((id) => !plan.unlink.includes(id));
+    const keep = stored.filter((id) => !plan.unlink.includes(id) && !add.includes(id));
+    const links = [...add, ...keep].slice(0, MAX_LINKS);
+    const ids = await memberIdsOf(guildId, links);
+    const partners = links.map((id) => {
+      if (!ids.has(id)) throw new Error(`Tuyến Khiên: no member row for ${id}`);
+      return ids.get(id);
+    });
+    // the list is written again as a whole: delete first, so (member_id, position) never sees two rows at once
+    await db.q('delete from tk_links where member_id = $1', [mid]);
+    if (partners.length) {
+      await db.q(
+        'insert into tk_links (guild_id, member_id, partner_id, position) select $1, $2, p.id, p.ord - 1 from unnest($3::bigint[]) with ordinality as p (id, ord)',
+        [guildId, mid, partners]
+      );
+    }
+    return { links, rejected: plan.rejected };
+  }));
+}
+
+// Remove every link of `discordId` in both directions. Locks that member and everyone who declared them first (rule above).
 async function clearLinks(guildId, discordId) {
-  await db.tx(async () => {
-    await db.q('update discord_members set tk_partners = array_remove(tk_partners, $2) where guild_id = $1 and $2 = any(tk_partners)', [guildId, discordId]);
-    await memberStore.saveMember(guildId, discordId, { links: [] });
-  });
+  await onceMoreOnDeadlock(() => db.tx(async () => {
+    const me = await db.one('select id from discord_members where guild_id = $1 and discord_id = $2', [guildId, discordId]);
+    if (!me) return;
+    await db.q('select id from discord_members where id = $1 or id in (select member_id from tk_links where partner_id = $1) order by id for no key update', [me.id]);
+    await db.q('delete from tk_links where member_id = $1 or partner_id = $1', [me.id]);
+  }));
 }
 
 // Flip the passive flag atomically (no read of other members); returns the new value.

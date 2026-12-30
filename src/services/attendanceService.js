@@ -112,8 +112,13 @@ async function saveAttendance({ guildId, eventId, entries, source = '', imported
   const rnd = Number(round);
   if (!Number.isInteger(rnd) || rnd < 1 || rnd > 9) throw new Error('lượt phải là số từ 1 đến 9');
   await db.tx(async () => {
-    const war = await db.one('update war_events set attendance_at = now(), attendance_source = $2 where id = $1 and guild_id = $3 returning id', [id, source, guildId]);
+    const war = await db.one('select id from war_events where id = $1 and guild_id = $2', [id, guildId]);
     if (!war) throw new Error(`no war ${id} in guild ${guildId}`);
+    await db.q(
+      `insert into attendance_imports (guild_id, war_id, round, imported_at, imported_by, source) values ($1, $2, $3, now(), $4, $5)
+       on conflict (war_id, round) do update set imported_at = excluded.imported_at, imported_by = excluded.imported_by, source = excluded.source`,
+      [guildId, id, rnd, importedBy == null ? 'script' : String(importedBy), source]
+    );
     await db.q('delete from attendance_entries where war_id = $1 and round = $2', [id, rnd]);
     const seen = new Set();
     for (const e of entries) {
@@ -124,8 +129,8 @@ async function saveAttendance({ guildId, eventId, entries, source = '', imported
         [guildId, nameKey(e.gameName) || `#${e.gameName}`]
       );
       const mid = e.discordId ? await memberStore.memberId(guildId, e.discordId) : null;
-      await db.q('insert into attendance_entries (war_id, round, seen_name, character_id, member_id, how, stats) values ($1, $2, $3, $4, $5, $6, $7)', [
-        id, rnd, e.gameName, ch ? ch.id : null, mid, e.how || 'none', e.stats ? JSON.stringify(e.stats) : null,
+      await db.q('insert into attendance_entries (guild_id, war_id, round, seen_name, character_id, member_id, how, stats) values ($8, $1, $2, $3, $4, $5, $6, $7)', [
+        id, rnd, e.gameName, ch ? ch.id : null, mid, e.how || 'none', e.stats ? JSON.stringify(e.stats) : null, guildId,
       ]);
     }
   });
@@ -133,17 +138,23 @@ async function saveAttendance({ guildId, eventId, entries, source = '', imported
   return saved && { ...saved, importedBy };
 }
 
-// The attendance of one round of a war (null when the war has no import at all; no entries when that round has none).
+// The attendance of one round of a war (null when the war has no import at all; no entries, importedAt null and source '' when
+// that round has none). importedAt / source = that round's import.
 async function getAttendance(eventId, round = 1) {
   if (!db.isId(String(eventId))) return null;
-  const war = await db.one('select id, guild_id, attendance_at, attendance_source from war_events where id = $1 and attendance_at is not null', [String(eventId)]);
+  const war = await db.one(
+    `select w.id, w.guild_id, i.imported_at, coalesce(i.source, '') as source from war_events w
+     left join attendance_imports i on i.war_id = w.id and i.round = $2
+     where w.id = $1 and exists (select 1 from attendance_imports x where x.war_id = w.id)`,
+    [String(eventId), Number(round)]
+  );
   if (!war) return null;
   const entries = await db.q(
     `select a.seen_name as "gameName", m.discord_id as "discordId", a.how, a.stats from attendance_entries a
      left join discord_members m on m.id = a.member_id where a.war_id = $1 and a.round = $2 order by a.seen_name`,
     [war.id, Number(round)]
   );
-  return { eventId: war.id, guildId: war.guild_id, importedAt: war.attendance_at, source: war.attendance_source, round: Number(round), entries: entries.map((e) => (e.stats ? e : { gameName: e.gameName, discordId: e.discordId, how: e.how })) };
+  return { eventId: war.id, guildId: war.guild_id, importedAt: war.imported_at || null, source: war.source, round: Number(round), entries: entries.map((e) => (e.stats ? e : { gameName: e.gameName, discordId: e.discordId, how: e.how })) };
 }
 
 // ---------- compare ----------
@@ -228,7 +239,7 @@ const roundKey = (warId, round, rounds) => (rounds > 1 ? `${warId}#${round}` : S
 // The last `limit` wars of the guild that HAVE an attendance, with the per-person numbers; a war with several rounds counts each round
 // on its own (one unit per round, the registration of the evening judged against each result screen). Seeded (test) registrations are ignored.
 async function history(guildId, { limit = DEFAULT_LIMIT } = {}) {
-  const events = await db.q(`select id as "_id", title, start_at as "startAt" from war_events where guild_id = $1 and attendance_at is not null order by start_at desc limit $2`, [guildId, limit]);
+  const events = await db.q(`select id as "_id", title, start_at as "startAt" from war_events w where guild_id = $1 and exists (select 1 from attendance_imports i where i.war_id = w.id) order by start_at desc limit $2`, [guildId, limit]);
   if (!events.length) return { wars: [], people: new Map() };
   const ids = events.map((e) => e._id);
   const entries = await db.q(

@@ -5,7 +5,10 @@
 -- - Rows whose id is embedded in Discord buttons (war:*, ev:*, gate:*, mb:*) keep a 24-hex text id:
 --   the old Mongo _id is copied as is, new rows get the same shape from the app, so buttons on old messages keep working.
 -- - Everything else uses bigint identity ids.
--- - Per-guild rows reference parents through (guild_id, id) composite keys, so a row can never point at another guild's member or character.
+-- - Per-guild rows carry guild_id and reference their parents through (guild_id, id) composite keys (every per-guild parent has
+--   unique (guild_id, id)), so a row can never point at another guild's member, character, war or import. A nullable reference uses
+--   `on delete set null (col)` (PostgreSQL >= 15): only that column is cleared, guild_id stays.
+-- - No migrations: a database is made from this file only (an older database is recreated, src/db.js refuses it).
 -- - Dropped on purpose (off and empty on 2026-10-21): violations, prize draws / drafts, leave requests.
 -- - Only the data the bot uses: names shown in lists come from discord_members (no per-row display name copies).
 
@@ -33,7 +36,6 @@ create table discord_members (
   class_name    text,
   mission_pref  text not null default 'any' check (mission_pref in ('def', 'cong', 'daytru', 'vattu', 'any')), -- old mid / mobile / supply mapped to cong / daytru / vattu at migration
   tuyen_khien   boolean not null default false, -- carries the passive "Nhất Tuyến Khiên"
-  tk_partners   text[] not null default '{}',   -- Discord ids picked as Tuyến Khiên partners (one-sided is enough: A-B are linked when either lists the other; max 5)
   created_at    timestamptz not null default now(),
   updated_at    timestamptz not null default now(),
   unique (guild_id, discord_id),
@@ -47,7 +49,8 @@ create table roster_imports (
   imported_at  timestamptz not null default now(),
   imported_by  text not null default 'script',  -- Discord id or 'script'
   source       text not null default '',        -- file name
-  total        int not null default 0
+  total        int not null default 0,
+  unique (guild_id, id)
 );
 create index roster_imports_guild_at on roster_imports (guild_id, imported_at desc);
 
@@ -63,7 +66,7 @@ create table game_characters (
   days_in_guild   int not null default 0,
   status          text not null default '',     -- in-game last-seen text
   off_days        int,                          -- null = unknown
-  last_import_id  bigint references roster_imports (id) on delete set null,
+  last_import_id  bigint,
   position        int,                          -- order in that import (menus carry positions in the roster)
   first_seen      timestamptz not null default now(),
   left_at         timestamptz,                  -- set when a newer import no longer lists it; null = still in the guild
@@ -76,7 +79,8 @@ create table game_characters (
   note_at         timestamptz,
   created_at      timestamptz not null default now(),
   updated_at      timestamptz not null default now(),
-  unique (guild_id, id)
+  unique (guild_id, id),
+  foreign key (guild_id, last_import_id) references roster_imports (guild_id, id) on delete set null (last_import_id)
 );
 -- a departed character keeps its row, so a newcomer may take the same name
 create unique index game_characters_active_name on game_characters (guild_id, name_key) where left_at is null;
@@ -95,6 +99,22 @@ create table character_links (
   foreign key (guild_id, character_id) references game_characters (guild_id, id) on delete cascade,
   foreign key (guild_id, member_id) references discord_members (guild_id, id) on delete cascade
 );
+
+-- "Nhất Tuyến Khiên" partners: one row per partner a member picked. One-sided is enough: A-B are linked when either lists the other.
+create table tk_links (
+  guild_id    text not null,
+  member_id   bigint not null,                  -- who declared
+  partner_id  bigint not null,                  -- whom (a pick with no discord_members row gets one)
+  position    smallint not null,                -- order in the declarer's list (0 = first); a rewrite deletes the list and inserts it again
+  created_at  timestamptz not null default now(),
+  primary key (member_id, partner_id),
+  unique (member_id, position),
+  check (member_id <> partner_id),
+  check (position between 0 and 4),             -- max 5 per member (linkService.MAX_LINKS)
+  foreign key (guild_id, member_id) references discord_members (guild_id, id) on delete cascade,
+  foreign key (guild_id, partner_id) references discord_members (guild_id, id) on delete cascade
+);
+create index tk_links_partner on tk_links (partner_id);
 
 -- ---------------------------------------------------------------- wars
 create table war_events (
@@ -115,8 +135,6 @@ create table war_events (
   lineup_note       text not null default '',
   published_at      timestamptz,
   open_pinged_at    timestamptz,                -- the "registration is open" role ping was sent (at most once per war)
-  attendance_at     timestamptz,                -- when the "went for real" list of the result screen was imported; null = not yet
-  attendance_source text not null default '',   -- file it came from
   created_at        timestamptz not null default now(),
   updated_at        timestamptz not null default now(),
   unique (guild_id, start_at),
@@ -139,16 +157,34 @@ create table registrations (
 );
 create index registrations_member on registrations (member_id, status);
 
--- attendance read from the war result screen: one row per name seen (the import itself is war_events.attendance_at)
+-- One row per import of a war result screen ("went for real" list): an evening may have several rounds, each imported on its own.
+-- A war has an attendance when it has at least one row here.
+create table attendance_imports (
+  guild_id     text not null,
+  war_id       char(24) not null,
+  round        smallint not null check (round between 1 and 9),
+  imported_at  timestamptz not null default now(),
+  imported_by  text not null default 'script',  -- Discord id or 'script'
+  source       text not null default '',        -- file it came from
+  primary key (war_id, round),
+  foreign key (guild_id, war_id) references war_events (guild_id, id) on delete cascade
+);
+
+-- attendance read from the war result screen: one row per name seen. No key to attendance_imports on purpose: a manager edit from
+-- the 📊 Báo cáo page may add an entry to a round.
 create table attendance_entries (
-  war_id        char(24) not null references war_events (id) on delete cascade,
+  guild_id      text not null,
+  war_id        char(24) not null,
   seen_name     text not null,                  -- as transcribed from the screen
-  character_id  bigint references game_characters (id) on delete set null, -- null = not found in the roster
-  member_id     bigint references discord_members (id) on delete set null, -- Discord member at import time; null = none found
+  character_id  bigint,                         -- null = not found in the roster
+  member_id     bigint,                         -- Discord member at import time; null = none found
   how           text not null default 'none' check (how in ('link', 'auto', 'none')),
   stats         jsonb,                          -- optional screen numbers { diem, ha, chet, ... }
   round         smallint not null default 1,    -- the round of the evening (an evening may have two result screens)
-  primary key (war_id, round, seen_name)
+  primary key (war_id, round, seen_name),
+  foreign key (guild_id, war_id) references war_events (guild_id, id) on delete cascade,
+  foreign key (guild_id, character_id) references game_characters (guild_id, id) on delete set null (character_id),
+  foreign key (guild_id, member_id) references discord_members (guild_id, id) on delete set null (member_id)
 );
 create index attendance_entries_character on attendance_entries (character_id);
 
@@ -197,9 +233,9 @@ create table event_replies (
 -- ---------------------------------------------------------------- gate (join requests)
 create table gate_requests (
   id                char(24) primary key check (id ~ '^[0-9a-f]{24}$'),
-  guild_id          text not null,
+  guild_id          text not null references guilds (id) on delete cascade,
   member_id         bigint not null,            -- a stranger gets a discord_members row when asking
-  character_id      bigint references game_characters (id) on delete set null, -- picked from the roster; null = typed by hand
+  character_id      bigint,                     -- picked from the roster; null = typed by hand
   game_name         text not null,              -- the name as asked (kept even when character_id is set)
   game_name_free    boolean not null default false,
   class_name        text not null default '',
@@ -212,7 +248,8 @@ create table gate_requests (
   admin_message_id  text,
   created_at        timestamptz not null default now(),
   updated_at        timestamptz not null default now(),
-  foreign key (guild_id, member_id) references discord_members (guild_id, id) on delete cascade
+  foreign key (guild_id, member_id) references discord_members (guild_id, id) on delete cascade,
+  foreign key (guild_id, character_id) references game_characters (guild_id, id) on delete set null (character_id)
 );
 create unique index gate_requests_one_pending on gate_requests (guild_id, member_id) where status = 'pending';
 -- a pending request reserves its in-game ID: two applicants cannot ask with the same one
