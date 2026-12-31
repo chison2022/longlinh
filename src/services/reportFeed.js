@@ -4,7 +4,7 @@
 // holders of the "Kẻ lạ mặt" role are never written. Pure builders: services/reportData loads the data, services/reportHtml draws it.
 const { plainClass } = require('./lineupStyle');
 const { makeCanon, UNKNOWN_CLASS } = require('./registrationService');
-const { nameKey, fold } = require('./gameRosterService');
+const { storedKey, fold } = require('./gameRosterService');
 const { plainRoleName, normalizeRole } = require('./missions');
 const { isStranger } = require('./rosterService');
 const { toLocalParts, fromLocal, formatLocalDateTime } = require('../utils/time');
@@ -78,16 +78,16 @@ function monthStart(now = new Date()) {
   return fromLocal(p.year, p.month, 1, 0, 0);
 }
 
-// Key of a war / member row: the game name (case / accent / spacing blind), else the Discord id.
+// Key of a war / member row: the game name (case / accent / spacing blind, as the DB stores it), else the Discord id.
 const personKey = (get) => {
   const game = String(get('Tên game') || '').trim();
-  if (game) return `g:${nameKey(game)}`;
+  if (game) return `g:${storedKey(game)}`;
   const id = String(get('Discord ID') || '').trim();
   return id ? `d:${id}` : '';
 };
 const matrixKey = (get) => {
   const game = String(get('Tên game') || '').trim();
-  return game ? `g:${nameKey(game)}` : '';
+  return game ? `g:${storedKey(game)}` : '';
 };
 const eventKey = (get) => `${get('Sự kiện') || ''}|${get('Ngày') || ''}|${get('Discord ID') || get('Tên Discord') || ''}`;
 
@@ -123,7 +123,7 @@ function buildSheet(data, { sep = ',' } = {}) {
     const i = infoById.get(id);
     if (!i || i.bot || stranger(i)) return false;
     if (config.memberRoleId && !(i.roleIds || []).includes(config.memberRoleId)) return false;
-    return !departed.ids.has(id) && !departed.keys.has(nameKey(i.name));
+    return !departed.ids.has(id) && !departed.keys.has(storedKey(i.name));
   };
 
   // ---- ThanhVien ----

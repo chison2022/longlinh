@@ -50,6 +50,12 @@ describe('healthPing', () => {
     assert.deepEqual(urls, ['https://hc/x']);
     assert.equal(await pingOnce({ url: 'https://hc/x', isHealthy: () => true, fetchFn: async () => { throw new Error('x'); }, log: silent }), false);
   });
+  it('a health check that throws is a failed ping, never a rejection', async () => {
+    const isHealthy = () => {
+      throw new Error('client not ready');
+    };
+    assert.equal(await pingOnce({ url: 'https://hc/x', isHealthy, fetchFn: async () => ({ ok: true }), log: silent }), false);
+  });
 });
 
 describe('selftest', () => {

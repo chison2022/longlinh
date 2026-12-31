@@ -1,7 +1,9 @@
 // The one door to PostgreSQL. Services call q / one / tx; nothing else touches the driver.
 // - q(sql, params) -> rows, one(sql, params) -> first row or null.
 // - tx(fn): runs fn inside one transaction. Every q / one called while fn runs (also inside other services) goes through
-//   that transaction (AsyncLocalStorage), so a service function can be reused inside a bigger transaction unchanged.
+//   that transaction (AsyncLocalStorage), so a service function can be reused inside a bigger transaction unchanged. A nested tx
+//   is a SAVEPOINT: when it throws, only its own work is undone and the outer transaction can go on (e.g. after a caught 23505).
+//   Savepoints of one level run one at a time: never await, inside a nested tx, a sibling tx started later on the same level (it waits forever).
 // - The backend is a pg Pool in the bot, a PGlite instance in tests (useBackend).
 const { AsyncLocalStorage } = require('async_hooks');
 const crypto = require('crypto');
@@ -87,8 +89,8 @@ function makeDb() {
   }
 
   function current() {
-    const client = als.getStore();
-    if (client) return client;
+    const level = als.getStore();
+    if (level) return level.client;
     if (!backend) throw new Error('database not connected');
     return backend;
   }
@@ -108,11 +110,37 @@ function makeDb() {
     return (await q(sql, params))[0] || null;
   }
 
-  // A nested tx joins the outer one.
+  // One level of a transaction: its client, and the queue its nested savepoints wait in. Savepoints of one level run one after the
+  // other (RELEASE of an earlier one would also release a later one started meanwhile); a savepoint's own nested ones get a new level.
+  const levelOf = (client) => ({ client, queue: Promise.resolve() });
+  let savepoints = 0;
+
   function tx(fn) {
-    if (als.getStore()) return fn();
+    const outer = als.getStore();
+    if (outer) {
+      const run = async () => {
+        const name = `sp_${++savepoints}`;
+        await outer.client.query(`savepoint ${name}`);
+        let out;
+        try {
+          out = await als.run(levelOf(outer.client), fn);
+        } catch (err) {
+          try {
+            await outer.client.query(`rollback to savepoint ${name}`);
+          } catch {
+            /* the connection is gone: the outer transaction fails anyway */
+          }
+          throw err;
+        }
+        await outer.client.query(`release savepoint ${name}`);
+        return out;
+      };
+      const done = outer.queue.then(run, run);
+      outer.queue = done.catch(() => {});
+      return done;
+    }
     if (!backend) throw new Error('database not connected');
-    return backend.transaction((client) => als.run(client, fn));
+    return backend.transaction((client) => als.run(levelOf(client), fn));
   }
 
   const UNIQUE_VIOLATION = '23505';

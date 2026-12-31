@@ -118,6 +118,23 @@ describe('planChanges + applyChanges', () => {
     assert.equal((await gr.loadMappings(G)).has(sid(1)), false);
   });
 
+  it('two names made only of symbols are two characters: unlinking one keeps the other pair, editing both is not "twice"', async () => {
+    await gr.saveImport({ guildId: G, source: 'f.xlsx', members: [m('An'), m('Bình'), m('Chi'), m('★★'), m('☆☆')], importedAt: new Date('2026-11-21T10:00:00Z') });
+    await gr.setMappings(G, [{ discordId: sid(2), gameName: '★★' }, { discordId: sid(3), gameName: '☆☆' }]);
+    const changes = rc.parseChangesFile(file([
+      { op: 'link', game: '★★', from: sid(2), to: null },
+      { op: 'note', game: '★★', from: '', to: 'một' },
+      { op: 'note', game: '☆☆', from: '', to: 'hai' },
+    ]), G).changes;
+    const items = await plan(changes);
+    assert.ok(items.every((i) => i.ok), JSON.stringify(items.map((i) => i.reason)));
+    await rc.applyChanges(G, items, { by: sid(9) });
+    const maps = await gr.loadMappings(G);
+    assert.equal(maps.has(sid(2)), false);
+    assert.equal(maps.get(sid(3)), '☆☆', 'the other symbol name keeps its pair');
+    assert.deepEqual(await rc.notesOf(G), { '★★': 'một', '☆☆': 'hai' });
+  });
+
   it('a Discord paired with another character meanwhile is not taken from it, unless the file undoes that pair', async () => {
     await gr.setMappings(G, [{ discordId: sid(2), gameName: 'Chi' }]);
     let items = await plan(rc.parseChangesFile(file([{ op: 'link', game: 'Bình', from: null, to: sid(2) }]), G).changes);

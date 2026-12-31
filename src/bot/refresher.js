@@ -2,7 +2,7 @@
 const defaults = require('../../config/defaults');
 const warService = require('../services/warService');
 const { listRegistrations } = require('../services/registrationService');
-const { getConfig, defaultConfig, updateConfig, clearPanelIf, listPanelConfigs } = require('../services/guildConfigService');
+const { getConfig, defaultConfig, updateConfig, clearPanelIf, clearEventPanelIf, listPanelConfigs } = require('../services/guildConfigService');
 const gameRosterService = require('../services/gameRosterService');
 const { buildWarMessage } = require('./ui/warMessage');
 const { buildPanel } = require('./ui/panel');
@@ -71,9 +71,13 @@ async function refreshEventOnce(client, eventId) {
   let guildId = null;
   try {
     const event = await warService.getEvent(eventId);
-    if (!event) return null;
+    if (!event) {
+      presence.forget(client, eventId); // a deleted war leaves the status line
+      return null;
+    }
     guildId = event.guildId;
-    if (event.channelId && event.messageId) {
+    if (!event.channelId || !event.messageId) presence.forget(client, eventId);
+    else {
       const [regs, config] = await Promise.all([listRegistrations(event._id), getConfig(event.guildId)]);
       presence.note(client, event, regs, config || defaultConfig(event.guildId)); // the bot's status line follows the same numbers
       const channel = await client.channels.fetch(event.channelId);
@@ -379,8 +383,7 @@ async function refreshEventPanelOnce(client, guildId) {
     } catch (err) {
       if (!GONE_CODES.has(err.code)) throw err;
       console.warn(`[event panel] guild ${guildId}: the panel is gone, forgetting it`);
-      const cur = await getConfig(guildId, { fresh: true });
-      if (cur && cur.eventPanelMessageId === config.eventPanelMessageId) await updateConfig(guildId, { eventPanelChannelId: null, eventPanelMessageId: null });
+      await clearEventPanelIf(guildId, config.eventPanelMessageId); // a panel posted meanwhile is kept
     }
   } catch (err) {
     if (IGNORED_CODES.has(err.code)) console.warn(`[event panel] guild ${guildId}: ${err.message}`);

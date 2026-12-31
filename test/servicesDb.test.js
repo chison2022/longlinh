@@ -1,6 +1,6 @@
 // The remaining services on an in-memory PostgreSQL (test/pgdb.js): guild settings, registrations, Tuyến Khiên links, join requests,
 // war attendance and the guild events lists.
-const { describe, it, before, beforeEach } = require('node:test');
+const { describe, it, before, beforeEach, mock } = require('node:test');
 const assert = require('node:assert/strict');
 const db = require('../src/db');
 const { setupDb, resetDb } = require('./pgdb');
@@ -39,6 +39,19 @@ describe('guild settings', () => {
     assert.equal(again.sheetId, 's1', 'a second call keeps what is stored');
     assert.equal((await db.one('select count(*) as n from guilds')).n, 1);
   });
+  it('getOrCreateConfig reads the row again when another insert of the same guild won the race', async () => {
+    await withGuild();
+    const real = db.one;
+    let calls = 0;
+    const m = mock.method(db, 'one', async (sql, params) => (++calls === 1 ? null : real(sql, params))); // the snapshot missed the other insert
+    try {
+      const c = await cfg.getOrCreateConfig(G);
+      assert.equal(c.guildId, G);
+      assert.equal(calls, 2);
+    } finally {
+      m.mock.restore();
+    }
+  });
   it('updateConfig replaces top-level keys only, refuses an out-of-range value, and creates a missing row from the defaults', async () => {
     const c = await cfg.updateConfig(G, { adminRoleIds: ['r1'], schedule: { ...cfg.defaultConfig(G).schedule, enabled: true } });
     assert.deepEqual(c.adminRoleIds, ['r1']);
@@ -56,6 +69,12 @@ describe('guild settings', () => {
     assert.equal(await cfg.clearPanelIf(G, 'other'), false);
     assert.equal(await cfg.clearPanelIf(G, 'm'), true);
     assert.deepEqual(await cfg.listPanelConfigs(), []);
+    await cfg.updateConfig(G, { eventPanelChannelId: 'c', eventPanelMessageId: 'ep' });
+    assert.equal(await cfg.clearEventPanelIf(G, 'old'), false, 'a panel posted meanwhile is kept');
+    assert.equal((await cfg.getConfig(G, { fresh: true })).eventPanelMessageId, 'ep');
+    assert.equal(await cfg.clearEventPanelIf(G, 'ep'), true);
+    const after = await cfg.getConfig(G, { fresh: true });
+    assert.deepEqual([after.eventPanelChannelId, after.eventPanelMessageId], [null, null]);
   });
 });
 

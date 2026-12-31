@@ -157,8 +157,8 @@ async function storedLinks(mid) {
 // partner's row, so two members linking each other at the same moment do not deadlock.
 
 // Two people changing links that involve each other at the same moment lock the same rows in opposite order; PostgreSQL aborts one
-// (40P01, nothing written). Run it once more: by then the other has committed. Only for a top-level call (inside an outer
-// transaction the retry fails too, as that transaction is already aborted).
+// (40P01, nothing written). Run it once more: by then the other has committed. Inside an outer transaction the failed attempt is a
+// rolled-back savepoint (see db.tx), so the retry runs too, but it only helps when the deadlock involved locks taken inside it.
 async function onceMoreOnDeadlock(fn) {
   try {
     return await fn();

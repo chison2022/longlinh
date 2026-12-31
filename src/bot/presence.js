@@ -11,7 +11,7 @@ const STALE_MS = 6 * 3600 * 1000; // a war that started this long ago is over, w
 const DAY_NAMES = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'];
 const pad = (n) => String(n).padStart(2, '0');
 
-const wars = new Map(); // guildId -> { text, startAt } of its unfinished war
+const wars = new Map(); // guildId -> { text, startAt, eventId } of its unfinished war
 let shown = null; // the text last sent to Discord (null = no status)
 let lastSentAt = 0;
 let timer = null;
@@ -57,12 +57,29 @@ function note(client, event, regs, config) {
   if (!event || !event.guildId) return;
   try {
     const text = textFor(event, regs, config);
-    if (text) wars.set(event.guildId, { text, startAt: new Date(event.startAt).getTime() });
+    if (text) wars.set(event.guildId, { text, startAt: new Date(event.startAt).getTime(), eventId: String(event._id) });
     else wars.delete(event.guildId);
   } catch (err) {
     console.warn('[presence]', err.message);
     return;
   }
+  schedule(client);
+}
+
+// The war is gone (deleted, or its message is): its line is dropped now instead of when another war is drawn.
+function forget(client, eventId) {
+  let dropped = false;
+  for (const [guildId, w] of wars) {
+    if (w.eventId === String(eventId)) {
+      wars.delete(guildId);
+      dropped = true;
+    }
+  }
+  if (dropped) schedule(client);
+}
+
+// Updates the status now, or once the gap since the last update has passed.
+function schedule(client) {
   if (timer) return; // a pending update will read the newest text
   const wait = lastSentAt + MIN_GAP_MS - Date.now();
   if (wait <= 0) return send(client);
@@ -81,4 +98,4 @@ function reset() {
   timer = null;
 }
 
-module.exports = { note, textFor, whenText, reset, MIN_GAP_MS };
+module.exports = { note, forget, textFor, whenText, reset, MIN_GAP_MS };

@@ -8,6 +8,7 @@ const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const db = require('../db');
+const { toLocalParts } = require('../utils/time');
 
 const PUBLIC_KEY_FILE = path.join(__dirname, '..', '..', 'config', 'mailbox-public.pem');
 const CONTENT_MAX = 1000;
@@ -157,7 +158,11 @@ const resetLimits = () => {
 // mail.daily { guild, day, sent, viewed, ... } by an hourly timer (never at the moment of a send).
 const daily = new Map(); // "<day>|<guildId>" -> { sent, viewed, ... }
 const pad2 = (n) => String(n).padStart(2, '0');
-const dayOf = (d) => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+// the day in Vietnam time, whatever the server's own time zone is (a UTC server would otherwise split days at 07:00)
+const dayOf = (d) => {
+  const p = toLocalParts(d);
+  return `${p.year}-${pad2(p.month + 1)}-${pad2(p.day)}`;
+};
 let dailyTimer = null;
 
 // kind: sent | viewed | badCode | postFailed | blocked | ratelimited
@@ -169,6 +174,7 @@ function countDaily(guildId, kind, now = new Date()) {
   if (!dailyTimer) {
     dailyTimer = setInterval(() => flushDaily(), 3600 * 1000);
     if (dailyTimer.unref) dailyTimer.unref();
+    process.once('exit', flushOnExit); // a stop that goes through process.exit (fatal error, SIGINT / SIGTERM in app.js) keeps today's counts
   }
 }
 
@@ -184,6 +190,18 @@ function flushDaily({ now = new Date(), all = false, log = require('../eventLog'
     out.push({ guild, day, ...row });
   }
   return out;
+}
+
+// The process is ending: write every counter, today's too (the log writes synchronously), and stop the hourly timer.
+function flushOnExit() {
+  process.removeListener('exit', flushOnExit);
+  clearInterval(dailyTimer);
+  dailyTimer = null;
+  try {
+    flushDaily({ all: true });
+  } catch {
+    /* exiting anyway */
+  }
 }
 
 // ---------- db ----------
@@ -280,6 +298,7 @@ module.exports = {
   LINK_WARNING,
   countDaily,
   flushDaily,
+  flushOnExit,
   createLimiter,
   sendLimit,
   guessLimit,

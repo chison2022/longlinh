@@ -1,7 +1,7 @@
 // 📊 Báo cáo (adm:report): file name / time stamps of the report, and the name match that only pairs guild members by name.
 const { describe, it } = require('node:test');
 const assert = require('node:assert/strict');
-const { fileNameOf, stamps } = require('../src/bot/interactions/report');
+const { fileNameOf, stamps, targetsOf } = require('../src/bot/interactions/report');
 const { matchDiscord } = require('../src/services/roster/match');
 const gameRoster = require('../src/services/gameRosterService');
 
@@ -10,6 +10,14 @@ describe('📊 Báo cáo file', () => {
     const now = new Date('2026-11-27T17:05:00Z'); // 00:05 on 28/11 in Vietnam
     assert.equal(fileNameOf(now), 'bao-cao-28-11-2026.html');
     assert.deepEqual(stamps(now), { when: 'Thứ 7 28/11/2026 00:05', today: '28/11/2026' });
+  });
+
+  it('aims at the guild\'s own headcount target, like the dashboard', () => {
+    assert.equal(targetsOf({ rosterTarget: 42 }).official, 42);
+    assert.equal(targetsOf({}).official, 50); // no saved target -> the default
+    assert.equal(targetsOf({ rosterTarget: 99 }).official, 50); // above the cap -> the default
+    assert.deepEqual([targetsOf({}).officialCap, targetsOf({}).apprenticeCap], [60, 20]);
+    assert.equal(targetsOf({ offWarnDays: 9 }).offDays, 9);
   });
 });
 

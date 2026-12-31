@@ -330,8 +330,15 @@ async function onDraft(interaction, config, action, draftId) {
     return back(`❌ ${value.startAt <= now ? 'Giờ bắt đầu' : 'Hạn đăng ký'} đã qua trong lúc xem trước. Bấm lại nút để chọn giờ mới.`);
   }
   const tagRoleId = draft.tag && config.memberRoleId ? config.memberRoleId : null;
-  const event = await eventService.createEvent({ guildId: interaction.guildId, ...value, allowMaybe: draft.allowMaybe, createdBy: interaction.user.id });
   const info = { category: value.category, min: value.minParticipants, max: value.capacity, tag: Boolean(tagRoleId), allowMaybe: draft.allowMaybe };
+  let event;
+  try {
+    event = await eventService.createEvent({ guildId: interaction.guildId, ...value, allowMaybe: draft.allowMaybe, createdBy: interaction.user.id });
+  } catch (err) {
+    console.error('[events] create:', err.message);
+    logEvent('event', 'create', { ...ixCtx(interaction), result: 'error', stage: 'save', ...info, err });
+    return back('❌ Chưa lưu được sự kiện (lỗi cơ sở dữ liệu). Bản nháp vẫn còn, thử bấm 📢 Đăng lại sau ít giây.');
+  }
   let posted;
   try {
     posted = await postEventCard(interaction.client, cardChannelId, event, { tagRoleId });

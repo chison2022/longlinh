@@ -49,6 +49,9 @@ async function main() {
   if (process.argv.includes('--selftest')) {
     return selftest();
   }
+  // Stopping with Ctrl+C or SIGTERM (systemctl / docker stop): exit through process.exit so the 'exit' hooks run (the mailbox's
+  // daily counters). A Windows stop (Stop-ScheduledTask / Stop-Process -Force) kills the process outright and skips them.
+  for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, () => process.exit(0));
   // Take the port first, before any DB work: a second copy must not touch the DB at all.
   try {
     await listen(app, PORT, HOST);

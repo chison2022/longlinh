@@ -11,25 +11,52 @@ function arg(argv, name) {
   return i >= 0 && argv[i + 1] && !argv[i + 1].startsWith('--') ? argv[i + 1] : undefined;
 }
 
+// A piped stdin, read line by line: what arrives after a line (the second passphrase of keygen comes in the same chunk) is kept for
+// the next call, and a stream that has ended answers with what is left ('' at the end).
+const piped = new WeakMap(); // stream -> { buf, ended, waiters, flush }
+function pipedLine(stdin) {
+  let st = piped.get(stdin);
+  if (!st) {
+    st = { buf: '', ended: false, waiters: [] };
+    st.flush = () => {
+      while (st.waiters.length) {
+        const nl = st.buf.indexOf('\n');
+        if (nl >= 0) {
+          const line = st.buf.slice(0, nl);
+          st.buf = st.buf.slice(nl + 1);
+          st.waiters.shift()(line.replace(/\r$/, ''));
+        } else if (st.ended) {
+          const line = st.buf;
+          st.buf = '';
+          st.waiters.shift()(line.replace(/\r$/, ''));
+        } else break;
+      }
+      if (!st.waiters.length && !st.ended) stdin.pause();
+    };
+    piped.set(stdin, st);
+    stdin.setEncoding('utf8');
+    stdin.on('data', (d) => {
+      st.buf += d;
+      st.flush();
+    });
+    stdin.on('end', () => {
+      st.ended = true;
+      st.flush();
+    });
+  }
+  return new Promise((resolve) => {
+    st.waiters.push(resolve);
+    st.flush();
+    if (st.waiters.length) stdin.resume();
+  });
+}
+
 // Reads one line from stdin without echoing it (raw-mode TTY). A piped stdin cannot be hidden: the line is read as is.
 function readHidden(prompt, { stdin = process.stdin, stdout = process.stdout } = {}) {
   return new Promise((resolve, reject) => {
     stdout.write(prompt);
     if (!stdin.isTTY || typeof stdin.setRawMode !== 'function') {
-      let buf = '';
-      const onData = (d) => {
-        buf += d;
-        const nl = buf.indexOf('\n');
-        if (nl >= 0) {
-          stdin.removeListener('data', onData);
-          stdin.pause();
-          resolve(buf.slice(0, nl).replace(/\r$/, ''));
-        }
-      };
-      stdin.setEncoding('utf8');
-      stdin.on('data', onData);
-      stdin.on('end', () => resolve(buf.replace(/\r?\n$/, '')));
-      stdin.resume();
+      pipedLine(stdin).then(resolve, reject);
       return;
     }
     let text = '';

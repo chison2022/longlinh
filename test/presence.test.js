@@ -69,6 +69,16 @@ describe('presence updates', () => {
     presence.note(c, war({ guildId: 'g2', startAt: vn(2026, 11, 15, 20), status: 'done' }), [], config);
     assert.deepEqual(c.sent.at(-1), { activities: [] });
   });
+  it('a deleted war leaves the status at once; forgetting an unknown war sends nothing', () => {
+    mock.timers.enable({ apis: ['setTimeout', 'Date'], now: vn(2026, 11, 10, 12).getTime() });
+    const c = clientOf();
+    presence.note(c, war(), regs(5), config);
+    mock.timers.tick(presence.MIN_GAP_MS);
+    presence.forget(c, oid(9));
+    assert.equal(c.sent.length, 1, 'another war: nothing changes');
+    presence.forget(c, oid(1));
+    assert.deepEqual(c.sent.at(-1), { activities: [] });
+  });
   it('a war nobody reported as finished stops showing 6 hours after its start', () => {
     mock.timers.enable({ apis: ['setTimeout', 'Date'], now: vn(2026, 11, 14, 19).getTime() });
     const c = clientOf();

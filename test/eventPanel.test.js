@@ -16,6 +16,11 @@ let updates; // patches passed to updateConfig
 guildConfigService.getConfig = async () => config;
 guildConfigService.getConfigOrDefault = async () => config;
 guildConfigService.getOrCreateConfig = async () => config;
+guildConfigService.clearEventPanelIf = async (_guildId, messageId) => {
+  if (config.eventPanelMessageId !== messageId) return false;
+  updates.push({ eventPanelChannelId: null, eventPanelMessageId: null });
+  return true;
+};
 guildConfigService.updateConfig = async (_guildId, patch) => {
   updates.push(patch);
   config = { ...config, ...patch };
