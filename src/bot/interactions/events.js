@@ -22,8 +22,6 @@ const { buildEventsView, buildListMessages, buildRulesMessages, buildEventPrevie
 const { defang } = require('../../services/mailService');
 const { discordTs } = require('../../utils/time');
 const { scheduleEventRefresh, refreshEventCardNow, postEventCard } = require('../refresher');
-const scheduleSync = (client, guildId) => {
-};
 const { liveRegs } = require('../liveNames');
 const { NO_PERMISSION, eph, displayNameOf } = require('./common');
 const { logEvent, ixCtx } = require('../../eventLog');

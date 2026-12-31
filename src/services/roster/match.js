@@ -247,14 +247,6 @@ function gameNameMap(match) {
   return names;
 }
 
-// discordId -> 'admin' | 'self' | 'selfFree' | 'auto' for everybody who has a game name in `gameNameMap(match)`.
-function nameSources(match) {
-  const out = new Map();
-  for (const m of match.matched || []) if (m.how !== 'prefix') out.set(m.discordId, m.manual ? m.source || 'admin' : 'auto');
-  for (const u of match.unlisted || []) out.set(u.discordId, 'selfFree');
-  return out;
-}
-
 // { admin, self, free } of the hand-made links of a match: admin pairs, roster names the members picked, names they typed (in the roster or not).
 function linkCounts(match) {
   const count = { admin: 0, self: 0, free: (match.unlisted || []).length };
@@ -267,4 +259,4 @@ function linkCounts(match) {
   return count;
 }
 
-module.exports = { RENAME_DAYS_TOLERANCE, diff, summarize, matchDiscord, levenshtein, similarity, suggestPairs, rankPeople, rankGames, gameNameMap, nameSources, linkCounts };
+module.exports = { RENAME_DAYS_TOLERANCE, diff, summarize, matchDiscord, levenshtein, similarity, suggestPairs, rankPeople, rankGames, gameNameMap, linkCounts };

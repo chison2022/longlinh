@@ -2,9 +2,12 @@
 // as gameName / gameNameKey / gameNameSource / gameNameAt (the shape the old Member documents had).
 const db = require('../db');
 
+// The Tuyến Khiên partners member `m` declared: their Discord ids in list order, never null.
+const LINKS_OF_M = `coalesce((select array_agg(p.discord_id order by t.position) from tk_links t join discord_members p on p.id = t.partner_id where t.member_id = m.id), '{}')`;
+
 // Columns of a member row joined with its link (aliases = the old field names). `m` = discord_members.
 const MEMBER_COLUMNS = `m.id, m.guild_id as "guildId", m.discord_id as "discordId", m.display_name as "displayName", m.class_name as "className",
-  m.mission_pref as "missionPref", m.tuyen_khien as "tuyenKhien", m.tk_partners as links, m.created_at as "createdAt", m.updated_at as "updatedAt",
+  m.mission_pref as "missionPref", m.tuyen_khien as "tuyenKhien", ${LINKS_OF_M} as links, m.created_at as "createdAt", m.updated_at as "updatedAt",
   gc.name as "gameName", gc.name_key as "gameNameKey", gc.left_at as "gameLeftAt", cl.source as "gameNameSource", cl.linked_at as "gameNameAt"`;
 const MEMBER_FROM = `discord_members m left join character_links cl on cl.member_id = m.id left join game_characters gc on gc.id = cl.character_id`;
 
@@ -29,8 +32,9 @@ async function memberId(guildId, discordId, displayName) {
   return row.id;
 }
 
-// Writes some member fields (create when missing) -> the member object. `fields`: { displayName?, className?, missionPref?, tuyenKhien?, links? }
-const FIELD_COLUMNS = { className: 'class_name', missionPref: 'mission_pref', tuyenKhien: 'tuyen_khien', links: 'tk_partners' };
+// Writes some member fields (create when missing) -> the member object. `fields`: { displayName?, className?, missionPref?, tuyenKhien? }
+// (Tuyến Khiên partners live in tk_links: linkService.setLinks / clearLinks.)
+const FIELD_COLUMNS = { className: 'class_name', missionPref: 'mission_pref', tuyenKhien: 'tuyen_khien' };
 async function saveMember(guildId, discordId, fields = {}) {
   return db.tx(async () => {
     const id = await memberId(guildId, discordId, fields.displayName);
@@ -46,4 +50,4 @@ async function saveMember(guildId, discordId, fields = {}) {
   });
 }
 
-module.exports = { MEMBER_COLUMNS, MEMBER_FROM, getMember, listMembers, memberId, saveMember };
+module.exports = { LINKS_OF_M, MEMBER_COLUMNS, MEMBER_FROM, getMember, listMembers, memberId, saveMember };

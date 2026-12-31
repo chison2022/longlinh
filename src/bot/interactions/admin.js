@@ -2,7 +2,6 @@ const { MessageFlags, ActionRowBuilder, ButtonBuilder, ButtonStyle } = require('
 const warService = require('../../services/warService');
 const { listRegistrations, summarize } = require('../../services/registrationService');
 const { getConfigOrDefault, updateConfig, parseSettings } = require('../../services/guildConfigService');
-const feed = require('../../services/reportFeed');
 const { parseTarget } = require('../../services/headcountService');
 const { layoutOf } = require('../../services/teamService');
 const { parseLocalDateTime, formatLocalDateTime, formatDayTime, discordTs } = require('../../utils/time');

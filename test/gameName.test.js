@@ -512,7 +512,6 @@ describe('matching, counts and the admin views', () => {
     assert.equal(match.matched[0].source, 'selfFree');
     assert.deepEqual(gameRoster.linkCounts(match), { admin: 0, self: 0, free: 2 });
     assert.equal(gameRoster.gameNameMap(match).get(ME), 'Không Có', 'a typed name is still the person\'s name');
-    assert.equal(gameRoster.nameSources(match).get(ME), 'selfFree');
   });
   it('linkCounts: ghép tay / tự liên kết / tên tự nhập', () => {
     const roster2 = [g('A1'), g('B1'), g('C1')];

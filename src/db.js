@@ -128,38 +128,16 @@ function makeDb() {
 
   const SCHEMA_FILE = path.join(__dirname, '..', 'db', 'schema.sql');
 
-  // Creates the tables when the database is empty (a fresh service or a test database). Never alters existing tables.
-  // Changes to a database made from an older schema.sql, idempotent (run on every start).
-  const MIGRATIONS = [
-    'alter table game_characters drop column if exists power', // Lực chiến dropped (2026-10-22)
-    'alter table game_characters add column if not exists returned_at timestamptz', // roster status (2026-10-22)
-    "alter table game_characters add column if not exists old_names text[] not null default '{}'",
-    'alter table war_events add column if not exists open_pinged_at timestamptz', // the registration-open role ping (2026-11-04)
-    'alter table game_characters add column if not exists game_uid text', // in-game character ID (2026-10-28)
-    'alter table game_characters add column if not exists game_uid_by text', // who typed the ID: null = manager / gate (2026-10-29)
-    'alter table gate_requests add column if not exists game_uid text',
-    "create unique index if not exists gate_requests_pending_uid on gate_requests (guild_id, game_uid) where status = 'pending' and game_uid is not null",
-    'create unique index if not exists game_characters_uid on game_characters (guild_id, game_uid) where game_uid is not null',
-    'alter table guild_events add column if not exists source_message_id text', // events opened from a post in the watched channel (2026-11-18)
-    'create unique index if not exists guild_events_source on guild_events (guild_id, source_message_id) where source_message_id is not null',
-    'alter table guild_events alter column start_at drop not null', // an event opened from a post without a time (2026-11-19)
-    'alter table guild_events alter column deadline_at drop not null',
-    'alter table attendance_entries add column if not exists round smallint not null default 1', // an evening with two rounds (2026-11-26)
-    'alter table game_characters add column if not exists note text', // the managers' note from the 📊 Báo cáo page (2026-11-27)
-    'alter table game_characters add column if not exists note_by text',
-    'alter table game_characters add column if not exists note_at timestamptz',
-    `do $$ begin
-       if not exists (select 1 from pg_constraint where conname = 'attendance_entries_pkey' and array_length(conkey, 1) = 3) then
-         alter table attendance_entries drop constraint if exists attendance_entries_pkey;
-         alter table attendance_entries add primary key (war_id, round, seen_name);
-       end if;
-     end $$`,
-  ];
+  // Creates the tables when the database is empty (a fresh service or a test database). Never alters existing tables: db/schema.sql is
+  // the only source of truth, a database made from an older one is recreated, not migrated.
+  const OLD_SCHEMA_MESSAGE =
+    'Cơ sở dữ liệu đang theo schema cũ (không có bảng tk_links): xóa và tạo lại từ db/schema.sql, không chạy bot trên DB này. / ' +
+    'The database has the old schema (no tk_links table): drop it and recreate it from db/schema.sql; the bot does not run against it.';
 
   async function ensureSchema() {
-    const row = await one("select to_regclass('public.guilds') as t");
+    const row = await one("select to_regclass('public.guilds') as t, to_regclass('public.tk_links') as links");
     if (row && row.t) {
-      for (const sql of MIGRATIONS) await q(sql);
+      if (!row.links) throw new Error(OLD_SCHEMA_MESSAGE);
       return false;
     }
     const c = current();

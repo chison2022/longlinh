@@ -189,17 +189,23 @@ Toàn bộ dữ liệu nằm trong PostgreSQL (xem `db/schema.sql`). Các bảng
 | Bảng | Nội dung |
 |---|---|
 | `guilds` | Cấu hình từng server (kênh, role, tính năng, lịch…) dạng `jsonb` |
-| `discord_members` | Thành viên Discord đã tương tác: môn phái, vai trò mong muốn, Tuyến Khiên |
+| `discord_members` | Thành viên Discord đã tương tác: môn phái, vai trò mong muốn, có Tuyến Khiên hay không |
+| `tk_links` | Bạn Tuyến Khiên mỗi người đã chọn (tối đa 5, giữ thứ tự chọn; một bên khai là đủ) |
 | `roster_imports` | Nhật ký mỗi lần nhập danh sách game |
 | `game_characters` | Nhân vật trong game: giữ một dòng qua mọi lần nhập; có ngày rời, ngày quay lại, tên cũ |
 | `character_links` | Liên kết nhân vật ↔ tài khoản Discord (1–1) |
 | `war_events`, `registrations` | Bang chiến và báo danh |
-| `attendance_entries` | Chuyên cần thật (từ màn hình kết quả) |
+| `attendance_imports` | Mỗi lần nhập màn hình kết quả: một dòng cho mỗi trận và mỗi lượt (lúc nhập, ai nhập, file nguồn) |
+| `attendance_entries` | Chuyên cần thật (từ màn hình kết quả): mỗi tên thấy trên màn hình một dòng |
 | `guild_events`, `event_replies` | Sự kiện và trả lời |
 | `gate_requests` | Yêu cầu vào bang qua cổng |
 | `mail_letters` | Thư hòm thư (thư ẩn danh chỉ lưu bản mã hoá của người gửi) |
 
-ID của bang chiến, sự kiện, yêu cầu vào bang và thư dùng chuỗi 24 ký tự hex, vì chúng nằm trong customId của nút trên tin nhắn cũ. Khi bot khởi động, các bước nâng cấp cấu trúc (thêm / bỏ cột) tự chạy, an toàn khi chạy lại nhiều lần.
+ID của bang chiến, sự kiện, yêu cầu vào bang và thư dùng chuỗi 24 ký tự hex, vì chúng nằm trong customId của nút trên tin nhắn cũ.
+
+Mỗi dòng thuộc một server mang `guild_id` và trỏ tới dòng cha qua khóa ghép `(guild_id, id)`, nên không thể trỏ nhầm sang thành viên, nhân vật, trận hay lần nhập của server khác. Khóa có thể để trống dùng `on delete set null (cột)` (cần PostgreSQL 15 trở lên): xóa dòng cha chỉ xóa đúng cột đó, `guild_id` giữ nguyên.
+
+Không có bước nâng cấp cấu trúc: khi DB trống, bot tạo bảng từ `db/schema.sql`. DB tạo từ schema cũ (thiếu bảng `tk_links`) thì bot dừng ngay lúc khởi động; phải xóa DB và tạo lại từ `db/schema.sql`.
 
 ---
 

@@ -165,7 +165,6 @@ describe('adm:depok / adm:depunlink', () => {
     linked = [link(1, 'Kelo'), link(2, 'Gone1'), link(3, 'Gone2'), link(4, 'Gone4'), link(5, 'Gone5')];
     members = new Collection([1, 2, 3, 5].map((n) => [sid(n), person(n)])); // 4 left the server too
     mock.method(gameRoster, 'latest', async () => latest);
-    mock.method(gameRoster, 'byId', async (g, id) => [R1, R2].find((r) => r._id === id) || null);
     mock.method(gameRoster, 'removeMappings', async (g, list) => {
       removed.push([g, list]);
       return list.length;

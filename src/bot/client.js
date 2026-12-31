@@ -190,4 +190,4 @@ async function startBotWithRetry(token, { start = startBot, sleep = (ms) => new 
   }
 }
 
-module.exports = { messageContentEnabled, onGateMemberAdd, onGateMemberRemove, onMemberUpdate, onUserUpdate, warmMembers, warmAllGuilds, warmAndRedraw, startBot, startBotWithRetry, getClient, isDisallowedIntentsError, isUnrecoverableLoginError, describeLoginError, RETRY_DELAYS_MS };
+module.exports = { messageContentEnabled, onMemberUpdate, onUserUpdate, warmMembers, warmAllGuilds, warmAndRedraw, startBot, startBotWithRetry, getClient, isDisallowedIntentsError, isUnrecoverableLoginError, describeLoginError, RETRY_DELAYS_MS };

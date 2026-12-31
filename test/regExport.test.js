@@ -6,6 +6,7 @@ const { setupDb, resetDb } = require('./pgdb');
 const warService = require('../src/services/warService');
 const db = require('../src/db');
 const reg = require('../src/services/registrationService');
+const linkService = require('../src/services/linkService');
 const { buildExportData, buildHtml, fileNameOf, loadTemplate, NO_GAME_NAME } = require('../src/services/regExport');
 const { onExport, replyText, TEXTS } = require('../src/bot/interactions/regExport');
 const { seedWar, G } = require('./warFixture');
@@ -165,7 +166,7 @@ describe('adm:regexp handler', () => {
   it('carries the role picked at registration and the Tuyến Khiên groups', async () => {
     const { warId, ids } = await seedWar({ classes: ['🛡️ Thiết Y', '💉 Tố Vấn', '💉 Tố Vấn'] });
     await db.q("update discord_members set mission_pref = 'def' where discord_id = $1", [ids[0]]);
-    await db.q('update discord_members set tk_partners = $2 where discord_id = $1', [ids[1], [ids[2]]]);
+    await linkService.setLinks(G, ids[1], [ids[2]]);
     const ix = interactionFor();
     await onExport(ix, CONFIG, { fetchFn: async () => ({ ok: false }) });
     const data = dataOf(ix.replies[0].files[0].attachment.toString('utf8'));
