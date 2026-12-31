@@ -66,12 +66,12 @@ describe('war lifecycle', () => {
   it('a malformed id finds nothing and writes nothing', async () => {
     assert.equal(await w.getEvent('nope'), null);
     assert.equal(await w.lockEvent('nope'), null);
-    assert.equal((await w.deleteEvent('nope')).deletedCount, 0);
+    assert.equal(await w.deleteEvent('nope'), 0);
   });
   it('registrations of a deleted war go with it', async () => {
     const reg = require('../src/services/registrationService');
     await reg.upsertRegistration({ eventId: ev._id, guildId: G, discordId: sid(1), displayName: 'A', status: 'join', className: 'Tố Vấn' });
-    assert.equal((await w.deleteEvent(ev._id)).deletedCount, 1);
+    assert.equal(await w.deleteEvent(ev._id), 1);
     assert.equal((await db.one('select count(*) as n from registrations')).n, 0);
   });
 });

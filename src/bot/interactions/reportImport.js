@@ -63,7 +63,7 @@ async function contextOf(interaction, config) {
   const infos = [...members.values()].map(memberInfo);
   const linked = await gameRoster.loadMappings(interaction.guildId);
   const matchable = infos.filter((i) => !isStranger(i, config) || linked.has(i.id));
-  const found = await gameRoster.matchGuild(interaction.guildId, matchable.map((i) => ({ id: i.id, name: i.name, bot: i.bot, roleIds: i.roleIds })));
+  const found = await gameRoster.matchGuild(interaction.guildId, matchable.map((i) => ({ id: i.id, name: i.name, bot: i.bot, roleIds: i.roleIds })), undefined, linked);
   const names = new Map(infos.map((i) => [i.id, i.name]));
   return {
     complete,
@@ -119,6 +119,7 @@ async function onSubmit(interaction, config) {
     for (const [k, q] of pending) if (q.guildId === interaction.guildId && q.userId === interaction.user.id && !q.applying) pending.delete(k); // one preview per manager
     const token = crypto.randomBytes(6).toString('hex');
     pending.set(token, { guildId: interaction.guildId, userId: interaction.user.id, fileName, parsed, at: Date.now() });
+    setTimeout(sweep, TTL_MS + 1000).unref(); // an abandoned preview (up to 2 MB of changes) is dropped when it expires, not at the next upload
     logEvent('admin', 'report_import', { ...ixCtx(interaction), ok: true, stage: 'preview', changes: parsed.changes.length, writable: items.filter((i) => i.ok).length });
     return interaction.editReply(previewPayload({ token, fileName, items, name: ctx.name, complete: ctx.complete }));
   } catch (err) {
@@ -145,6 +146,7 @@ async function onApply(interaction, config, token) {
   } catch (err) {
     p.applying = false; // nothing written: the same preview can be applied again
     p.at = Date.now();
+    setTimeout(sweep, TTL_MS + 1000).unref(); // its first sweep may have run while it was being applied
     console.error('[reportImport] check failed:', err && err.message);
     logEvent('admin', 'report_import', { ...ixCtx(interaction), ok: false, stage: 'check', err });
     return tell(TEXTS.checkFailed);

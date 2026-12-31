@@ -2,7 +2,7 @@
 const defaults = require('../../config/defaults');
 const warService = require('../services/warService');
 const { listRegistrations } = require('../services/registrationService');
-const { getConfig, defaultConfig, updateConfig, clearPanelIf, clearEventPanelIf, listPanelConfigs } = require('../services/guildConfigService');
+const { getConfig, defaultConfig, clearPanelIf, clearEventPanelIf, listPanelConfigs } = require('../services/guildConfigService');
 const gameRosterService = require('../services/gameRosterService');
 const { buildWarMessage } = require('./ui/warMessage');
 const { buildPanel } = require('./ui/panel');
@@ -16,7 +16,8 @@ const { resolveClassStyles } = require('./classStyle');
 const presence = require('./presence');
 const { logEvent } = require('../eventLog');
 
-const IGNORED_CODES = new Set([10003, 10008, 50001]); // Unknown Channel, Unknown Message, Missing Access
+const { GONE_CODES, postOrUpdatePanel: postOrUpdatePersistent } = require('./persistentPanel'); // Unknown Channel / Unknown Message: the message (or its channel) was deleted
+const IGNORED_CODES = new Set([...GONE_CODES, 50001]); // Unknown Channel, Unknown Message, Missing Access
 const timers = new Map();
 // Messages that were sent but whose id could not be saved yet: eventId -> { channelId, messageId }. The scheduler retries
 // the save from here instead of sending the message again.
@@ -92,16 +93,20 @@ async function refreshEventOnce(client, eventId) {
 }
 
 // Coalesce bursts of clicks: at most one edit per `delay` per event, always reading fresh DB state.
+// One debounce for every redraw: the first call per key starts a timer of `delay`, the calls until it fires are absorbed, and the
+// work then reads fresh state. The timer never keeps the process (or a test run) alive.
+function debounce(map, key, delay, run) {
+  if (map.has(key)) return;
+  const timer = setTimeout(() => {
+    map.delete(key);
+    run(key);
+  }, delay);
+  if (timer.unref) timer.unref();
+  map.set(key, timer);
+}
+
 function scheduleRefresh(client, eventId, delay = defaults.refreshDebounceMs) {
-  const key = String(eventId);
-  if (timers.has(key)) return;
-  timers.set(
-    key,
-    setTimeout(() => {
-      timers.delete(key);
-      refreshNow(client, key);
-    }, delay)
-  );
+  debounce(timers, String(eventId), delay, (key) => refreshNow(client, key));
 }
 
 // Send the war message to the announce channel and store its id.
@@ -144,7 +149,6 @@ async function postWarMessage(client, config, event) {
   return { ...event, channelId: channel.id, messageId: msg.id, saved: true };
 }
 
-const DELETE_IGNORED_CODES = new Set([10003, 10008]); // Unknown Channel / Unknown Message: the old post is already gone
 
 // Re-post the war message (live counts) into the announce channel and point the event at it; the old message is deleted
 // afterwards. Registrations are untouched. Compare-and-set on the old message id (warService.moveMessage): when somebody
@@ -166,7 +170,7 @@ async function moveWarMessage(client, config, event) {
     const oldChannel = await client.channels.fetch(event.channelId);
     await oldChannel.messages.delete(event.messageId);
   } catch (err) {
-    oldDelete = DELETE_IGNORED_CODES.has(err.code) ? 'gone' : 'failed';
+    oldDelete = GONE_CODES.has(err.code) ? 'gone' : 'failed'; // the old post is already gone
     console.warn(`[refresh] event ${event._id}: old message ${event.messageId} not deleted: ${err.message}`);
   }
   return { moved: true, event: { ...event, channelId: channel.id, messageId: msg.id }, oldDelete };
@@ -194,7 +198,6 @@ async function retryPendingSaves() {
 // ---------- admin dashboard (one live V2 message per guild; its ids live in GuildConfig) ----------
 
 const panelTimers = new Map();
-const GONE_CODES = new Set([10003, 10008]); // Unknown Channel / Unknown Message: the dashboard was deleted
 
 // The dashboard payload of a guild: the current event, its numbers and the last in-game roster import.
 async function buildPanelFor(guild, config) {
@@ -240,47 +243,15 @@ async function refreshPanelOnce(client, guildId) {
 
 // Debounced like scheduleRefresh: one edit per `delay` per guild.
 function schedulePanelRefresh(client, guildId, delay = defaults.refreshDebounceMs) {
-  const key = String(guildId);
-  if (panelTimers.has(key)) return;
-  const timer = setTimeout(() => {
-    panelTimers.delete(key);
-    refreshPanelNow(client, key);
-  }, delay);
-  if (timer.unref) timer.unref(); // never keeps a process (or a test run) alive
-  panelTimers.set(key, timer);
+  debounce(panelTimers, String(guildId), delay, (key) => refreshPanelNow(client, key));
 }
 
-const OLD_PANEL_IGNORED_CODES = new Set([10003, 10008]); // already gone: nothing to clean up (50001/50013 = cannot reach it: warned)
 
-// Best effort: deletes the previously stored dashboard when it sits in another channel than the new one.
-async function removeOldPanel(client, config, newChannelId) {
-  if (!config.panelMessageId || !config.panelChannelId || config.panelChannelId === newChannelId) return;
-  try {
-    const old = await client.channels.fetch(config.panelChannelId);
-    await old.messages.delete(config.panelMessageId);
-  } catch (err) {
-    if (!OLD_PANEL_IGNORED_CODES.has(err.code)) console.warn(`[panel] guild ${config.guildId}: old dashboard ${config.panelMessageId} not deleted: ${err.message}`);
-  }
-}
-
-// /setup "Đăng / làm mới": edits the stored dashboard if it still exists in the admin channel, else posts a new one and
-// stores its ids. -> { action: 'edited' | 'posted', channelId, messageId }. Throws when the admin channel cannot be used.
-async function postOrUpdatePanel(client, config) {
-  const channel = await client.channels.fetch(config.adminChannelId);
-  const payload = await buildPanelFor(channel.guild, config);
-  if (config.panelMessageId && config.panelChannelId === channel.id) {
-    try {
-      await channel.messages.edit(config.panelMessageId, payload);
-      return { action: 'edited', channelId: channel.id, messageId: config.panelMessageId };
-    } catch (err) {
-      if (!GONE_CODES.has(err.code)) throw err;
-    }
-  }
-  const msg = await channel.send(v2Create(payload));
-  await updateConfig(config.guildId, { panelChannelId: channel.id, panelMessageId: msg.id }); // store the new ids first: a failed delete must not lose them
-  await removeOldPanel(client, config, channel.id); // the admin channel changed: do not leave the old dashboard behind
-  return { action: 'posted', channelId: channel.id, messageId: msg.id };
-}
+// /setup "Đăng / làm mới": edits the stored dashboard if it still exists in the admin channel, else posts a new one, stores its ids and
+// deletes the old one when the admin channel changed (the same steps as every persistent panel). -> { action: 'edited' | 'posted',
+// channelId, messageId }. Throws when the admin channel cannot be used.
+const postOrUpdatePanel = (client, config) =>
+  postOrUpdatePersistent(client, config, { tag: 'panel', channelId: config.adminChannelId, channelKey: 'panelChannelId', messageKey: 'panelMessageId', build: (channel) => buildPanelFor(channel.guild, config) });
 
 // Startup: draw every unfinished war message and every dashboard again, one after another with a pause (rate limits), so
 // messages posted before this version become V2. Failures are logged, never thrown.
@@ -358,14 +329,7 @@ async function refreshEventCardNow(client, eventId) {
 
 // Debounced like scheduleRefresh: at most one edit per `delay` per event card.
 function scheduleEventRefresh(client, eventId, delay = defaults.refreshDebounceMs) {
-  const key = String(eventId);
-  if (cardTimers.has(key)) return;
-  const timer = setTimeout(() => {
-    cardTimers.delete(key);
-    refreshEventCardNow(client, key);
-  }, delay);
-  if (timer.unref) timer.unref();
-  cardTimers.set(key, timer);
+  debounce(cardTimers, String(eventId), delay, (key) => refreshEventCardNow(client, key));
 }
 
 // ---------- the event management panel (one live V2 message per guild; its ids live in GuildConfig) ----------
@@ -397,14 +361,7 @@ const refreshEventPanelNow = (client, guildId) => serialized(eventPanelFlights, 
 
 // Debounced like schedulePanelRefresh: one edit per `delay` per guild.
 function scheduleEventPanelRefresh(client, guildId, delay = defaults.refreshDebounceMs) {
-  const key = String(guildId);
-  if (eventPanelTimers.has(key)) return;
-  const timer = setTimeout(() => {
-    eventPanelTimers.delete(key);
-    refreshEventPanelNow(client, key);
-  }, delay);
-  if (timer.unref) timer.unref();
-  eventPanelTimers.set(key, timer);
+  debounce(eventPanelTimers, String(guildId), delay, (key) => refreshEventPanelNow(client, key));
 }
 
 // Sends the card of a new event to `channelId` and stores its id. A failed send throws (the caller removes the event); a failed save of the

@@ -35,4 +35,4 @@ async function postOrUpdatePanel(client, config, { tag, channelId, channelKey, m
   return { action: 'posted', channelId: channel.id, messageId: msg.id };
 }
 
-module.exports = { postOrUpdatePanel };
+module.exports = { postOrUpdatePanel, GONE_CODES };

@@ -4,7 +4,8 @@
 // on GuildConfig.departNoticeRosterId makes sure each import is handled once. The bot never kicks anybody.
 const gameRoster = require('../services/gameRosterService');
 const departure = require('../services/departureService');
-const { getConfigOrDefault, isOn } = require('../services/guildConfigService');
+const { getConfigOrDefault } = require('../services/guildConfigService');
+const { isOn } = require('../services/features');
 const warService = require('../services/warService');
 const { listRegistrations } = require('../services/registrationService');
 const { dropFromActiveWars } = require('./leaverRegs');
@@ -14,7 +15,7 @@ const { buildDepartNotice, noticeParts, MAX_MERGE } = require('./ui/departNotice
 const { v2Create } = require('./ui/common');
 const { logEvent } = require('../eventLog');
 
-const warned = new Set(); // "guild:roster" with an incomplete member list already logged (the tick retries every minute)
+const warned = new Map(); // guildId -> the roster whose incomplete member list was already logged (the tick retries every minute)
 const leftGuilds = new Set(); // guilds the bot is no longer in, already logged once
 
 // Collection of guild members -> Map(id -> { name, bot }) for findDeparted.
@@ -100,8 +101,8 @@ async function noticeGuild(client, guildId, { guild = null, config = null } = {}
     const { complete, members } = await ensureMembers(g);
     if (!complete) {
       // not claimed: the next tick tries again (a half-empty cache would miss people for good)
-      if (!warned.has(`${guildId}:${rosterId}`)) {
-        warned.add(`${guildId}:${rosterId}`);
+      if (warned.get(guildId) !== String(rosterId)) {
+        warned.set(guildId, String(rosterId)); // one entry per guild: the newest roster replaces the last
         logEvent('roster', 'depart_notice', { guild: guildId, rosterId, posted: false, reason: 'members_incomplete', lvl: 'warn' });
       }
       return { posted: false, reason: 'members_incomplete' };
@@ -159,4 +160,7 @@ function resetWarned() {
   leftGuilds.clear();
 }
 
-module.exports = { noticeGuild, noticeDue, guildMemberMap, resetWarned };
+// The bot left the guild: its 'already logged' mark goes (leftGuilds stays: it is what keeps the tick quiet about that guild).
+const forgetGuild = (guildId) => warned.delete(guildId);
+
+module.exports = { noticeGuild, noticeDue, guildMemberMap, resetWarned, forgetGuild };

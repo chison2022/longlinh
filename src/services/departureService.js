@@ -252,7 +252,7 @@ async function saveNoticeIds(guildId, rosterId, ids, { more = 0, at = new Date()
     departNoticeMerge: [...merge].slice(0, MAX_NOTICE_IDS),
   };
   const rows = await db.q(`update guilds set settings = settings || $3::jsonb where id = $1 and settings->>'departNoticeRosterId' = $2 returning id`, [guildId, String(rosterId), JSON.stringify(patch)]);
-  return { matchedCount: rows.length, modifiedCount: rows.length };
+  return rows.length; // 0 when the notice moved on to another import
 }
 
 // -> { rosterId, ids, more, at, joined, warId, merge } of the last posted notice, or null. Read from the DB (not the config cache).

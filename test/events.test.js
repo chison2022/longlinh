@@ -1062,7 +1062,7 @@ describe('eventService.setReply (seats, PostgreSQL)', () => {
     await reply(sid(1), 'yes');
     await reply(sid(2), 'yes');
     const left = await reply(sid(1), 'no');
-    assert.deepEqual([left.ok, left.seatFreed], [true, true]);
+    assert.equal(left.ok, true);
     assert.equal((await reply(sid(3), 'yes')).ok, true);
   });
   it('one answer per member: a second click changes it', async () => {
@@ -2217,13 +2217,6 @@ describe('small review fixes (L1, L3, L4, L5)', () => {
     const text = await answer();
     assert.match(text, /Đã đủ 20 người/);
     assert.ok(!text.includes('❓'));
-  });
-  it('L5: a seat that could not be freed is still a saved answer, and is logged as a warning', async () => {
-    eventService.setReply = async (a) => ({ ok: true, reply: a, seatFreed: false });
-    const ix = memberIx();
-    await events.handle(ix.i, ['ev', 'rp', EID, 'no']);
-    assert.match(lastEdit(ix.log), /Đã ghi nhận/);
-    assert.deepEqual([lines()[0].result, lines()[0].seat, lines()[0].lvl], ['ok', 'not_freed', 'warn']);
   });
 });
 

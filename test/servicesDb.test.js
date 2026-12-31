@@ -314,3 +314,18 @@ describe('guild events lists', () => {
     assert.deepEqual((await ev.listManage(G)).map((x) => x.title), ['a']);
   });
 });
+
+describe('member rows', () => {
+  const memberStore = require('../src/services/members');
+  const xminOf = async (id) => (await db.one('select xmin::text as v from discord_members where id = $1', [id])).v;
+  it('memberId only writes when the row is missing or the name changes', async () => {
+    await withGuild();
+    const id = await memberStore.memberId(G, sid(1), 'An');
+    const v1 = await xminOf(id);
+    assert.equal(await memberStore.memberId(G, sid(1), 'An'), id);
+    assert.equal(await memberStore.memberId(G, sid(1)), id);
+    assert.equal(await xminOf(id), v1, 'same name: the row is not rewritten');
+    assert.equal(await memberStore.memberId(G, sid(1), 'An Mới'), id);
+    assert.equal((await db.one('select display_name from discord_members where id = $1', [id])).display_name, 'An Mới');
+  });
+});

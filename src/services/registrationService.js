@@ -155,7 +155,7 @@ async function updateRegistrationClass(eventId, discordId, className, displayNam
       [String(eventId), discordId, className ?? null]
     );
     if (row && displayName !== undefined) await db.q('update discord_members set display_name = $2 where id = $1', [row.member_id, String(displayName)]);
-    return { matchedCount: row ? 1 : 0, modifiedCount: row ? 1 : 0 };
+    return row ? 1 : 0; // rows changed
   });
 }
 

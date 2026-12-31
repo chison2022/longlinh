@@ -9,6 +9,7 @@ const { buildPicker, linkLine, meLine, LABELS } = require('../ui/gameName');
 const { invalidateGameNames } = require('../gameNames');
 const { ensureMembers } = require('../memberCache');
 const { logEvent, ixCtx } = require('../../eventLog');
+const { createLimiter } = require('../../utils/limiter');
 
 const ROSTER_CHANGED = 'Danh sách game vừa cập nhật. Mở lại để chọn từ danh sách mới.';
 const LOADING = '⏳ Bot đang tải danh sách thành viên Discord, thử lại sau ít giây.';
@@ -229,13 +230,7 @@ function uidModal() {
 
 // At most UID_SAVES_PER_HOUR saved IDs per member per rolling hour (in memory; a restart forgets it).
 const UID_SAVES_PER_HOUR = 3;
-const uidSaves = new Map(); // "guild:user" -> [timestamps]
-function uidBlockedUntil(key, now = clock()) {
-  const list = (uidSaves.get(key) || []).filter((t) => t > now - 3600 * 1000);
-  if (list.length) uidSaves.set(key, list);
-  else uidSaves.delete(key);
-  return list.length >= UID_SAVES_PER_HOUR ? list[0] + 3600 * 1000 : null;
-}
+const uidSaves = createLimiter({ max: UID_SAVES_PER_HOUR, windowMs: 3600 * 1000, clock: () => clock() }); // "guild:user"
 
 // Best effort: the managers see every ID a member typed themself.
 async function notifyUid(interaction, uid, name) {
@@ -252,7 +247,7 @@ async function notifyUid(interaction, uid, name) {
 async function onUidSubmit(interaction) {
   const reply = (text) => interaction.editReply({ content: text, allowedMentions: { parse: [] } });
   const key = `${interaction.guildId}:${interaction.user.id}`;
-  const until = uidBlockedUntil(key);
+  const until = uidSaves.blockedUntil(key);
   if (until) {
     logEvent('gn', 'game_uid', { ...ixCtx(interaction), ok: false, reason: 'rate' });
     return reply(`⏳ Bạn đã nhập ID nhiều lần, thử lại sau <t:${Math.ceil(until / 1000)}:R>.`);
@@ -275,7 +270,7 @@ async function onUidSubmit(interaction) {
     return reply(`⚠️ ${got.text}`);
   }
   if (got.status === 'set') {
-    uidSaves.set(key, [...(uidSaves.get(key) || []), clock()]);
+    uidSaves.hit(key);
     changed(interaction);
     await notifyUid(interaction, checked.uid, link.gameName);
   }

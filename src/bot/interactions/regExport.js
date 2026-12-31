@@ -13,6 +13,7 @@ const { stylesOf, styleOf, classCodes } = require('../classStyle');
 const defaults = require('../../../config/defaults');
 const { discordTs } = require('../../utils/time');
 const { logEvent, ixCtx } = require('../../eventLog');
+const { setBounded } = require('../../utils/boundedMap');
 
 const TEXTS = {
   noEvent: 'Chưa có bang chiến nào để lấy dữ liệu.',
@@ -36,6 +37,7 @@ const EMOJI_URL = (id) => `https://cdn.discordapp.com/emojis/${id}.png?size=64`;
 const FETCH_TIMEOUT_MS = 3000;
 const MAX_EMOJI_BYTES = 262144;
 const FAIL_TTL_MS = 60 * 1000;
+const MAX_ICONS = 200; // a guild has a handful of class emojis: the cap only matters if many guilds share the process
 const iconCache = new Map(); // id -> { bytes|null, at }
 
 async function emojiBytes(id, fetchFn) {
@@ -52,7 +54,7 @@ async function emojiBytes(id, fetchFn) {
   } catch {
     bytes = null; // no icon: the board shows the class code instead
   }
-  iconCache.set(id, { bytes, at: Date.now() });
+  setBounded(iconCache, id, { bytes, at: Date.now() }, MAX_ICONS);
   return bytes;
 }
 

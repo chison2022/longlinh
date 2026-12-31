@@ -1,20 +1,19 @@
 // The admin-channel card "😴 Off quá N ngày không xin phép" (pure: no Discord client, no DB). One button, admin-gated in ../interactions/admin:
 // adm:offok:<rosterId> (✅ Đã xử lý, edits the card; see ../interactions/admin.onOffDone).
-const { ActionRowBuilder, ButtonBuilder, ButtonStyle, ContainerBuilder, escapeMarkdown } = require('discord.js');
-const { truncate, textDisplay, separator, v2Payload, V2_TEXT_LIMIT } = require('./common');
+const { ActionRowBuilder, ButtonBuilder, ButtonStyle, ContainerBuilder } = require('discord.js');
+const { textDisplay, separator, v2Payload, V2_TEXT_LIMIT, safeText } = require('./common');
 const { discordTs } = require('../../utils/time');
 
 const MAX_LINES = 40;
 const NAME_MAX = 30;
 const TEXT_BUDGET = V2_TEXT_LIMIT - 500; // the whole message is one 4000-char text budget: lines past it become "… và K người nữa"
 const ORANGE = 0xe67e22;
-const ZWSP = '​';
 
 const title = (days) => `### 😴 Off game quá ${days} ngày`;
 const note = (days) => `-# Theo luật bang: off không báo quá ${days} ngày thì mời ra khỏi bang. Bot không tự kick — kiểm tra trước.`;
 
 // A game name is user text: no markdown, and nothing that looks like a mention.
-const safeName = (s) => escapeMarkdown(truncate(s, NAME_MAX)).replace(/<(?=[@#])/g, `<${ZWSP}`).replace(/@(?=everyone|here)/gi, `@${ZWSP}`);
+const safeName = (s) => safeText(s, NAME_MAX);
 
 // p = { name, offDays, discordId? }
 const lineOf = (p) => `• **${safeName(p.name)}** — off ${p.offDays} ngày${p.discordId ? ` · <@${p.discordId}>` : ''}`;

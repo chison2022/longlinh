@@ -1,7 +1,10 @@
 // Dominant colour of a class icon from raw RGBA pixels.
 const { describe, it } = require('node:test');
 const assert = require('node:assert/strict');
-const { dominantColor, dominantColors, assignDistinct, classPalette, markTone, contrastOf, hueGap, hueOf, shade } = require('../src/services/iconColor');
+const { dominantColors, assignDistinct, classPalette, markTone, contrastOf, hueGap, hueOf } = require('../src/services/iconColor');
+
+// The strongest colour (what dominantColors puts first), or null.
+const dominantColor = (rgba, width, height) => (dominantColors(rgba, width, height, 1)[0] || { hex: null }).hex;
 
 // n x n image: `paint(x, y)` -> [r, g, b, a]
 function image(n, paint) {
@@ -40,11 +43,10 @@ describe('dominantColor', () => {
     assert.equal(dominantColor(image(8, () => [10, 10, 10, 255]), 8, 8), null);
     assert.equal(dominantColor(new Uint8ClampedArray(0), 0, 0), null);
   });
-  it('the result is bright enough for the dark UI; the light variant is darker', () => {
+  it('the result is bright enough for the dark UI', () => {
     const dark = dominantColor(image(8, () => [90, 20, 20, 255]), 8, 8); // a dim red
     const lightness = (hex) => { const v = parseInt(hex.slice(1), 16); return (Math.max((v >> 16) & 255, (v >> 8) & 255, v & 255) + Math.min((v >> 16) & 255, (v >> 8) & 255, v & 255)) / 510; };
     assert.ok(lightness(dark) >= 0.5);
-    assert.ok(lightness(shade(dark, 'light')) < lightness(dark));
   });
 
   it('dominantColors: hue-distinct tones strongest first; a pale wash is a rose tone after the strong red', () => {

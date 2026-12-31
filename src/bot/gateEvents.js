@@ -1,7 +1,8 @@
 // Gateway events of the new-member gate. Joining gives the "Người lạ" role (GuildConfig.strangerRoleId) to someone who has no role
 // yet, nothing else (the channel permissions do the hiding, set by hand by the owner); existing members are never touched.
 // Leaving cancels the member's pending request.
-const { getConfig, isOn } = require('../services/guildConfigService');
+const { getConfig } = require('../services/guildConfigService');
+const { isOn } = require('../services/features');
 const gateService = require('../services/gateService');
 const { buildDecidedCard } = require('./ui/gate');
 const { editCard } = require('./gateCard');

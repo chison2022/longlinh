@@ -9,6 +9,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const db = require('../db');
 const { toLocalParts } = require('../utils/time');
+const { createLimiter } = require('../utils/limiter');
 
 const PUBLIC_KEY_FILE = path.join(__dirname, '..', '..', 'config', 'mailbox-public.pem');
 const CONTENT_MAX = 1000;
@@ -115,34 +116,6 @@ const safeReply = (text) => wrapLinks(defang(text));
 const LINK_WARNING = '⚠️ Cẩn thận khi mở link trong trả lời.';
 
 // ---------- rate limits (memory only) ----------
-
-// Rolling window: at most `max` hits per key within `windowMs`. clock is injectable for tests.
-function createLimiter({ max, windowMs, clock = Date.now }) {
-  const hits = new Map(); // key -> [timestamps]
-  const live = (key) => {
-    const cutoff = clock() - windowMs;
-    const list = (hits.get(key) || []).filter((t) => t > cutoff);
-    if (list.length) hits.set(key, list);
-    else hits.delete(key);
-    return list;
-  };
-  return {
-    allowed: (key) => live(key).length < max,
-    hit(key) {
-      const list = live(key);
-      list.push(clock());
-      hits.set(key, list);
-    },
-    // takes back the latest hit (the action it paid for did not happen)
-    undo(key) {
-      const list = live(key);
-      list.pop();
-      if (list.length) hits.set(key, list);
-      else hits.delete(key);
-    },
-    clear: () => hits.clear(),
-  };
-}
 
 const sendLimit = createLimiter({ max: 3, windowMs: 24 * 3600 * 1000 }); // letters per user per rolling day
 const guessLimit = createLimiter({ max: 5, windowMs: 10 * 60 * 1000 }); // wrong codes per user per 10 minutes

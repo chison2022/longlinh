@@ -2,8 +2,8 @@
 // adm:depok:<rosterId> (✅ Đã xử lý, edits the notice) | adm:depunlink:<rosterId> (🔗 Gỡ liên kết những người này)
 // | adm:depreg:<rosterId> (🗑️ Gỡ báo danh: only when some of them still say "join" for the current war)
 // | adm:depmerge:<rosterId> (a select: 🔀 the people to link to the roster name next to them, picked one by one).
-const { ActionRowBuilder, ButtonBuilder, ButtonStyle, ContainerBuilder, StringSelectMenuBuilder, escapeMarkdown } = require('discord.js');
-const { truncate, textDisplay, separator, v2Payload, V2_TEXT_LIMIT } = require('./common');
+const { ActionRowBuilder, ButtonBuilder, ButtonStyle, ContainerBuilder, StringSelectMenuBuilder } = require('discord.js');
+const { truncate, textDisplay, separator, v2Payload, V2_TEXT_LIMIT, safeText } = require('./common');
 const { discordTs } = require('../../utils/time');
 
 const MAX_LINES = 40;
@@ -11,14 +11,13 @@ const NAME_MAX = 30;
 const TEXT_BUDGET = V2_TEXT_LIMIT - 500; // the whole message is one 4000-char text budget: lines past it become "… và K người nữa"
 const ORANGE = 0xe67e22;
 const GREEN = 0x2ecc71;
-const ZWSP = '​';
 
 const TITLE = '### 🚪 Đã rời bang trong game nhưng còn trong Discord';
 const NOTE = '-# Có thể họ chỉ đổi tên trong game — kiểm tra trước khi kick. Bot không tự kick.';
 const SOURCE_TEXT = { admin: 'admin', self: 'tự chọn', selfFree: 'tự nhập' };
 
 // A game name is user text: no markdown, and nothing that looks like a mention.
-const safeName = (s) => escapeMarkdown(truncate(s, NAME_MAX)).replace(/<(?=[@#])/g, `<${ZWSP}`).replace(/@(?=everyone|here)/gi, `@${ZWSP}`);
+const safeName = (s) => safeText(s, NAME_MAX);
 
 const lineOf = (p) => `• <@${p.discordId}> — tên game **${safeName(p.gameName)}** (liên kết: ${SOURCE_TEXT[p.source] || SOURCE_TEXT.admin})`;
 

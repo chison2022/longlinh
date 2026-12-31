@@ -1,4 +1,4 @@
-const { TextDisplayBuilder, SeparatorBuilder, SeparatorSpacingSize, MessageFlags } = require('discord.js');
+const { TextDisplayBuilder, SeparatorBuilder, SeparatorSpacingSize, MessageFlags, escapeMarkdown } = require('discord.js');
 
 const EMBED_LIMIT = 6000; // total text of all embeds in one message
 const ZWSP = '​';
@@ -125,8 +125,16 @@ function v2Create(payload) {
   return rest;
 }
 
+// User text (display / game names, titles) shown in a message: anything that looks like a mention (<@id>, <@&id>, <#id>, @everyone,
+// @here) is broken with a zero-width space. safeText also escapes markdown and cuts to `max`.
+const defangMentions = (s) => String(s).replace(/<(?=[@#])/g, `<${ZWSP}`).replace(/@(?=everyone|here)/gi, `@${ZWSP}`);
+const safeText = (s, max) => defangMentions(escapeMarkdown(truncate(String(s ?? ''), max)));
+
 module.exports = {
   V2_TEXT_LIMIT,
+  ZWSP,
+  defangMentions,
+  safeText,
   textDisplay,
   separator,
   v2Payload,

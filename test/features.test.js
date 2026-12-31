@@ -125,7 +125,7 @@ describe('features: defaults, migration, isOn', () => {
     assert.equal(isOn(ALL_ON && { features: ALL_ON }, 'registration'), false);
     assert.equal(isOn({ features: ALL_ON }, undefined), false);
     for (const core of ['registration', 'mission', 'class', 'list', 'unregistered', 'publish', 'gameName', 'sheet', 'headcount']) assert.ok(!FEATURE_KEYS.includes(core));
-    assert.equal(guildConfigService.isOn, isOn, 'also exported by guildConfigService');
+    assert.equal('isOn' in guildConfigService, false, 'one home: services/features');
   });
   it('enabledLine lists the optional features that are on, in the order of the select', () => {
     assert.equal(enabledLine({ features: { ...ALL_OFF, events: true, mailbox: true } }), '🎉 Sự kiện · 📮 Hòm thư');

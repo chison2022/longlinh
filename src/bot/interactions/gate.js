@@ -9,7 +9,8 @@
 const { MessageFlags, SnowflakeUtil } = require('discord.js');
 const gameRoster = require('../../services/gameRosterService');
 const gateService = require('../../services/gateService');
-const { getConfigOrDefault, isOn } = require('../../services/guildConfigService');
+const { getConfigOrDefault } = require('../../services/guildConfigService');
+const { isOn } = require('../../services/features');
 const { canonicalClass, saveMemberClass } = require('../../services/registrationService');
 const { isAdmin, memberRoleIds } = require('../permissions');
 const { availability, nameOf } = require('./gameName');
@@ -370,10 +371,13 @@ async function openJoinForm(interaction) {
   if (holds(interaction.member, config.memberRoleId)) return say(ui.ephemeral(ALREADY_MEMBER));
   if (!config.classes || !config.classes.length) return say(ui.ephemeral('⚠️ Bang chưa có danh sách phái, hãy báo quản lý.'));
   let block = null;
+  let timer = null;
   try {
-    block = await Promise.race([entryBlock(interaction, config), new Promise((resolve) => setTimeout(() => resolve(null), QUICK_CHECK_MS))]);
+    block = await Promise.race([entryBlock(interaction, config), new Promise((resolve) => (timer = setTimeout(() => resolve(null), QUICK_CHECK_MS)))]);
   } catch (err) {
     console.warn('[gate] quick check failed:', err.message);
+  } finally {
+    clearTimeout(timer); // a check that answered in time must not leave the 1.5 s timer behind
   }
   if (block) return say(block);
   return interaction.showModal(ui.joinModal({ classes: config.classes, draft: draftOf(interaction) }));

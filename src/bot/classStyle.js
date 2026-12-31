@@ -2,16 +2,14 @@
 const { normalizeName, classId } = require('../services/registrationService');
 const { plainClass } = require('../services/lineupStyle');
 const defaults = require('../../config/defaults');
+const { stripAccents } = require('../utils/text');
 
 const TTL_MS = 60 * 1000;
 const NONE_TOKEN = 'none'; // `:none:` in the settings: this class never gets a custom emoji
 
 // "Thiết Y" -> "thiety", "Đại Hiệp" -> "daihiep": lower-case, diacritics stripped, only [a-z0-9].
 const slug = (s) =>
-  String(s)
-    .normalize('NFD')
-    .replace(/\p{M}/gu, '')
-    .replace(/đ/gi, 'd')
+  stripAccents(s)
     .toLowerCase()
     .replace(/[^a-z0-9]/g, '');
 
@@ -31,10 +29,7 @@ const byName = (a, b) => a.name.length - b.name.length || (a.name < b.name ? -1 
 // Best guild emoji for a class: override by name, else exact slug, else exact initials (no fuzzy matching). Deterministic: shortest name wins.
 // "Thiết Y" -> "TY", "Đại Hiệp" -> "DH": first letter of each word, diacritics stripped, upper-case.
 const initials = (plain) =>
-  String(plain)
-    .normalize('NFD')
-    .replace(/\p{M}/gu, '')
-    .replace(/đ/gi, 'd')
+  stripAccents(plain)
     .split(/[^A-Za-z0-9]+/)
     .filter(Boolean)
     .map((w) => w[0])
@@ -42,10 +37,7 @@ const initials = (plain) =>
     .toUpperCase();
 
 const words = (plain) =>
-  String(plain)
-    .normalize('NFD')
-    .replace(/\p{M}/gu, '')
-    .replace(/đ/gi, 'd')
+  stripAccents(plain)
     .split(/[^A-Za-z0-9]+/)
     .filter(Boolean);
 

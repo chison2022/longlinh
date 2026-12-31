@@ -30,7 +30,7 @@ async function collect(interaction) {
   const [config, mappings] = await Promise.all([getConfigOrDefault(interaction.guildId), gameRoster.loadMappings(interaction.guildId)]);
   // "Kẻ lạ mặt" holders are not offered for pairing (an existing pair of theirs still shows)
   const infos = [...interaction.guild.members.cache.values()].map(memberInfo).filter((m) => !isStranger(m, config) || mappings.has(m.id)).map((m) => ({ id: m.id, name: m.name, username: m.username, bot: m.bot, roleIds: m.roleIds }));
-  const found = await gameRoster.matchGuild(interaction.guildId, infos, roster);
+  const found = await gameRoster.matchGuild(interaction.guildId, infos, roster, mappings);
   return { ...found, infos, complete };
 }
 

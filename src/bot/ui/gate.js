@@ -7,8 +7,8 @@
 //  guest (only while config.guestRoleId is set; self-serve, nobody approves): gate:gst (panel button) -> confirm step: gate:gyes | gate:gback
 //  auto-approved card (a roster name): gate:rv:<id> (modal gate:rvModal:<id>) = take the membership back      (admin-gated)
 // <token> = the character: `r<position in the roster>-<roster version>` (the typed name IS a roster character) or `f-<typed name>`.
-const { ActionRowBuilder, ButtonBuilder, ButtonStyle, ContainerBuilder, StringSelectMenuBuilder, ModalBuilder, LabelBuilder, TextInputBuilder, TextInputStyle, escapeMarkdown } = require('discord.js');
-const { truncate, textDisplay, separator, v2Payload } = require('./common');
+const { ActionRowBuilder, ButtonBuilder, ButtonStyle, ContainerBuilder, StringSelectMenuBuilder, ModalBuilder, LabelBuilder, TextInputBuilder, TextInputStyle } = require('discord.js');
+const { truncate, textDisplay, separator, v2Payload, safeText } = require('./common');
 const { styleOf, optionEmoji } = require('../classStyle');
 const { plainClass } = require('../../services/lineupStyle');
 const { discordTs } = require('../../utils/time');
@@ -18,7 +18,6 @@ const ORANGE = 0xe67e22;
 const GREEN = 0x2ecc71;
 const RED = 0xe74c3c;
 const GREY = 0x95a5a6;
-const ZWSP = '​';
 
 const LABELS = {
   member: '⚔️ Xin vào bang',
@@ -39,7 +38,7 @@ const button = (id, label, style = ButtonStyle.Secondary, disabled = false) => n
 const ephemeral = (content, components = []) => ({ content: truncate(content, 2000), components, allowedMentions: { parse: [] } });
 
 // User text inside a message: no markdown, no look-alike mention.
-const safe = (s, max = 60) => escapeMarkdown(truncate(String(s || ''), max)).replace(/<(?=[@#])/g, `<${ZWSP}`).replace(/@(?=everyone|here)/gi, `@${ZWSP}`);
+const safe = (s, max = 60) => safeText(s || '', max);
 
 // ---------- the public panel ----------
 

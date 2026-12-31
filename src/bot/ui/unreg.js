@@ -1,5 +1,5 @@
 const { ActionRowBuilder, ButtonBuilder, ButtonStyle, ContainerBuilder, escapeMarkdown } = require('discord.js');
-const { truncate, textDisplay, v2Payload, V2_TEXT_LIMIT } = require('./common');
+const { truncate, textDisplay, v2Payload, V2_TEXT_LIMIT, defangMentions: defang } = require('./common');
 const { styleOf } = require('../classStyle');
 const { MEMBERS_WARNING } = require('../memberCache');
 const { sameClass } = require('../../services/registrationService');
@@ -17,9 +17,7 @@ const ORANGE = 0xe67e22;
 const button = (id, label, style = ButtonStyle.Secondary, disabled = false) =>
   new ButtonBuilder().setCustomId(id).setLabel(label).setStyle(style).setDisabled(disabled);
 
-// Display / game names are user text: break anything that looks like a mention (<@id>, <@&id>, <#id>, @everyone, @here) with a zero-width space.
-const ZWSP = '​';
-const defang = (s) => String(s).replace(/<(?=[@#])/g, `<${ZWSP}`).replace(/@(?=everyone|here)/gi, `@${ZWSP}`);
+// Display / game names are user text: defang breaks anything that looks like a mention (see ./common).
 
 const fold = (s) => String(s).normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/gi, 'd').toLowerCase().trim();
 

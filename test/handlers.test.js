@@ -423,6 +423,18 @@ describe('member registration', () => {
     assert.match(lastReply(log), /Đã ghi:/);
     assert.equal(refreshed.length, 1);
   });
+  it('war:mispick saves a known role and refuses any other value (the old mid / mobile / supply included)', async () => {
+    stored = baseEvent();
+    const saved = [];
+    registrationService.saveMemberMission = async (guildId, discordId, name, pick) => saved.push(pick);
+    const bad = interaction({ values: ['mid'] });
+    await warHandler.handle(bad.i, ['war', 'mispick', EID]);
+    assert.match(lastReply(bad.log).content, /không hợp lệ/);
+    assert.deepEqual(saved, []);
+    const good = interaction({ values: ['cong'] });
+    await warHandler.handle(good.i, ['war', 'mispick', EID]);
+    assert.deepEqual(saved, ['cong']);
+  });
   it('click path: ONE event read, member read in parallel with it, then the write (no duplicate getEvent)', async () => {
     stored = baseEvent();
     const order = [];

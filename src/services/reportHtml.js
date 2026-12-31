@@ -533,10 +533,17 @@ function reviewChanges() {
   modal('Các thay đổi', (close) => h('form', { onsubmit: (e) => { e.preventDefault(); close(); } }, h('h2', null, 'Các thay đổi (' + CH.size + ')'), list,
     h('div', { class: 'acts' }, h('button', { type: 'button', class: 'btn', onclick: () => { if (CH.size && confirm('Bỏ hết ' + CH.size + ' thay đổi?')) { apply('bỏ hết', [...CH.values()].map((c) => ({ ...c, to: c.from }))); draw(); } } }, 'Bỏ hết'), h('button', { type: 'submit', class: 'btn pri' }, 'Đóng'))));
 }
+// Saves a Blob as a file, then frees its object URL (40 s later: some mobile browsers read the URL lazily).
+function download(blob, name) {
+  const url = URL.createObjectURL(blob);
+  const a = h('a', { href: url, download: name });
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 40000);
+}
+
 function exportChanges() {
   const file = { type: 'longlinh-thay-doi', v: 1, guildId: E.guildId, reportAt: E.at, exportedAt: new Date().toISOString(), changes: [...CH.values()] };
-  const a = h('a', { href: URL.createObjectURL(new Blob([JSON.stringify(file, null, 1)], { type: 'application/json' })), download: 'thay-doi-' + String(D.today).replace(/\\//g, '-') + '.json' });
-  document.body.append(a); a.click(); a.remove();
+  download(new Blob([JSON.stringify(file, null, 1)], { type: 'application/json' }), 'thay-doi-' + String(D.today).replace(/\\//g, '-') + '.json');
   exported = { at: new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }), sig: sig() };
   try { localStorage.setItem(SKEY + ':xuat', JSON.stringify(exported)); } catch {}
   drawBar();
@@ -693,7 +700,7 @@ function table(rows, cols, opts = {}) {
     count.textContent = list.length === rows.length ? rows.length + ' dòng' : list.length + ' / ' + rows.length + ' dòng';
     st.last = list;
   };
-  const csv = () => { const esc = (v) => { v = String(v ?? ''); return /[",\\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; }; const text = '\\ufeff' + [cols.map((c) => c[0]), ...st.last.map((r) => cols.map((c) => c[1](r)))].map((r) => r.map(esc).join(',')).join('\\r\\n'); const a = h('a', { href: URL.createObjectURL(new Blob([text], { type: 'text/csv' })), download: (opts.file || 'bang') + '.csv' }); document.body.append(a); a.click(); a.remove(); };
+  const csv = () => { const esc = (v) => { v = String(v ?? ''); return /[",\\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; }; const text = '\\ufeff' + [cols.map((c) => c[0]), ...st.last.map((r) => cols.map((c) => c[1](r)))].map((r) => r.map(esc).join(',')).join('\\r\\n'); download(new Blob([text], { type: 'text/csv' }), (opts.file || 'bang') + '.csv'); };
   const tools = h('div', { class: 'tools' }, h('input', { type: 'search', id: 'tim-' + (opts.file || 'bang'), name: 'tim', placeholder: 'Tìm tên…', 'aria-label': 'Tìm', oninput: (e) => { st.q = e.target.value; draw(); } }), opts.filters ? segs(opts.filters, (f) => { st.filter = f; draw(); }) : null, count, h('button', { type: 'button', onclick: csv }, 'Tải .csv'));
   draw();
   const keys = opts.keys ? h('div', { class: 'keys' }, 'Chuyên cần (cũ → mới):', [['V', 'đi'], ['X', 'vắng'], ['N', 'đăng ký mà không đi'], ['E', 'không trả lời'], ['D', 'chưa vào bang']].map(([k, label]) => h('span', null, h('span', { class: 'strip' }, h('i', { class: k })), label))) : null;

@@ -124,10 +124,7 @@ async function saveAttendance({ guildId, eventId, entries, source = '', imported
     for (const e of entries) {
       if (seen.has(e.gameName)) continue;
       seen.add(e.gameName);
-      const ch = await db.one(
-        'select id from game_characters where guild_id = $1 and name_key = $2 order by (left_at is null) desc, left_at desc nulls first, id desc limit 1',
-        [guildId, nameKey(e.gameName) || `#${e.gameName}`]
-      );
+      const ch = await gameRoster.findCharacter(guildId, e.gameName); // the row a link to that name would use
       const mid = e.discordId ? await memberStore.memberId(guildId, e.discordId) : null;
       await db.q('insert into attendance_entries (guild_id, war_id, round, seen_name, character_id, member_id, how, stats) values ($8, $1, $2, $3, $4, $5, $6, $7)', [
         id, rnd, e.gameName, ch ? ch.id : null, mid, e.how || 'none', e.stats ? JSON.stringify(e.stats) : null, guildId,

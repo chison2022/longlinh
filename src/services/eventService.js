@@ -340,7 +340,6 @@ const COLUMNS = {
   allowMaybe: 'allow_maybe', remindBeforeMinutes: 'remind_before_minutes', channelId: 'channel_id', messageId: 'message_id',
   status: 'status', createdBy: 'created_by', remindedAt: 'reminded_at', manualRemindAt: 'manual_remind_at', sourceMessageId: 'source_message_id',
 };
-const res = (n) => ({ matchedCount: n, modifiedCount: n, acknowledged: true });
 const fieldsOf = (data) => Object.entries(data).filter(([k, v]) => COLUMNS[k] && v !== undefined);
 
 function getEvent(eventId) {
@@ -363,17 +362,17 @@ function eventBySource(guildId, messageId) {
 }
 
 async function deleteEvent(eventId) {
-  if (!db.isId(String(eventId))) return { deletedCount: 0 };
-  return { deletedCount: (await db.q('delete from guild_events where id = $1 returning id', [String(eventId)])).length };
+  if (!db.isId(String(eventId))) return 0;
+  return (await db.q('delete from guild_events where id = $1 returning id', [String(eventId)])).length; // rows deleted
 }
 
 async function setMessage(eventId, channelId, messageId) {
-  return res((await db.q('update guild_events set channel_id = $2, message_id = $3 where id = $1 returning id', [String(eventId), channelId, messageId])).length);
+  return (await db.q('update guild_events set channel_id = $2, message_id = $3 where id = $1 returning id', [String(eventId), channelId, messageId])).length; // rows changed
 }
 
 // The card was deleted (Unknown Message): forget its id, but only if it is still that message.
 async function clearMessage(eventId, messageId) {
-  return res((await db.q('update guild_events set message_id = null where id = $1 and message_id = $2 returning id', [String(eventId), messageId])).length);
+  return (await db.q('update guild_events set message_id = null where id = $1 and message_id = $2 returning id', [String(eventId), messageId])).length; // rows changed
 }
 
 // The events a manager can still act on: open / locked, soonest first.
@@ -454,7 +453,7 @@ async function upsertReply({ eventId, guildId, discordId, displayName, status })
 
 // A member's answer, in one transaction that first locks the event row (parallel answers to one event wait for each other):
 // the event must still be open (canReply), and a ✅ needs a free seat (capacity null, the member already holds a ✅, or fewer ✅ than capacity).
-// -> { ok: true, reply, seatFreed? } | { ok: false, reason: 'closed' | 'full' }
+// -> { ok: true, reply } | { ok: false, reason: 'closed' | 'full' }
 async function setReply({ event, discordId, displayName, status, now = new Date() }) {
   if (!canReply(event, now)) return { ok: false, reason: 'closed' };
   return db.tx(async () => {
@@ -469,7 +468,7 @@ async function setReply({ event, discordId, displayName, status, now = new Date(
       if (!seat.mine && seat.yes >= locked.capacity) return { ok: false, reason: 'full' };
     }
     const reply = await upsertReply({ eventId: event._id, guildId: locked.guildId, discordId, displayName, status });
-    return status === 'yes' ? { ok: true, reply } : { ok: true, reply, seatFreed: true };
+    return { ok: true, reply };
   });
 }
 
@@ -520,7 +519,7 @@ async function claimManualRemind(eventId, now = new Date(), cooldownMs = MANUAL_
 }
 
 async function releaseManualRemind(eventId, at) {
-  return res((await db.q('update guild_events set manual_remind_at = null where id = $1 and manual_remind_at = $2 returning id', [String(eventId), at])).length);
+  return (await db.q('update guild_events set manual_remind_at = null where id = $1 and manual_remind_at = $2 returning id', [String(eventId), at])).length; // rows changed
 }
 
 // ---------- sheet ----------

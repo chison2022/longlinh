@@ -104,7 +104,7 @@ async function onReply(interaction, eventId, status) {
     }
     return interaction.editReply(CLOSED);
   }
-  logEvent('event', 'reply', { ...ctx, result: 'ok', ...(res.seatFreed === false ? { seat: 'not_freed', lvl: 'warn' } : {}) });
+  logEvent('event', 'reply', { ...ctx, result: 'ok' });
   scheduleEventRefresh(interaction.client, event._id);
   return interaction.editReply(`✅ Đã ghi nhận: **${eventService.REPLY_LABELS[status]}** — ${defang(event.title)}.${event.deadlineAt ? ` Đổi được tới ${discordTs(new Date(event.deadlineAt), 'f')}.` : ''}`);
 }
