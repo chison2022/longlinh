@@ -811,6 +811,24 @@ describe('manager actions', () => {
       const retry = await click('drpost', id);
       assert.match(JSON.stringify(lastEdit(retry.log)), /Đã tạo/);
     });
+    it('a save that fails keeps the draft for another try, posts nothing, says so', async () => {
+      const id = draftOf(await submit(form()));
+      const saved = eventService.createEvent;
+      eventService.createEvent = async () => {
+        throw new Error('connection terminated');
+      };
+      try {
+        const r = await click('drpost', id);
+        assert.match(JSON.stringify(lastEdit(r.log)), /Chưa lưu được sự kiện/);
+        assert.match(JSON.stringify(lastEdit(r.log)), /ev:drpost/, 'the preview is back');
+        assert.equal(postCalls.length, 0);
+        assert.deepEqual([lines()[0].result, lines()[0].stage], ['error', 'save']);
+      } finally {
+        eventService.createEvent = saved;
+      }
+      const retry = await click('drpost', id);
+      assert.match(JSON.stringify(lastEdit(retry.log)), /Đã tạo/);
+    });
     it('a description of 4000 chars still previews within the V2 text budget, cut with a (disabled) 📋 Thể lệ', async () => {
       const desc = `1. Thể lệ
 ${'Dòng luật dài. '.repeat(280)}`.slice(0, 4000);

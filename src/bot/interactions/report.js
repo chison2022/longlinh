@@ -8,6 +8,7 @@ const { loadFeedData } = require('../../services/reportData');
 const { buildReportHtml } = require('../../services/reportHtml');
 const { memberInfo, tracked } = require('../../services/rosterService');
 const { notesOf } = require('../../services/reportChanges');
+const { targetOf } = require('../../services/headcountService');
 const { ensureMembers, MEMBERS_WARNING } = require('../memberCache');
 const { classesOf } = require('./regExport');
 const { formatLocalDateTime, toLocalParts, dayNameOf } = require('../../utils/time');
@@ -45,6 +46,15 @@ async function editBlock({ guildId, config, infos, data, tabs, now }) {
   return { guildId, at: now.toISOString(), people, ids, notes: await notesOf(guildId), warKeys: matrix && matrix.warKeys ? matrix.warKeys : [] };
 }
 
+// The page's goals: this guild's saved headcount target (the same one the dashboard shows) and the fixed caps.
+const targetsOf = (config) => ({
+  official: targetOf(config),
+  officialCap: defaults.officialCap,
+  apprenticeCap: defaults.apprenticeCap,
+  offDays: Number.isInteger(config.offWarnDays) ? config.offWarnDays : 5,
+  needs: [defaults.healerClass, defaults.tankClass],
+});
+
 const importRow = () => new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('adm:rimp').setLabel('📥 Nạp thay đổi').setStyle(ButtonStyle.Primary));
 
 async function onReport(interaction, config, { fetchFn = globalThis.fetch, now = new Date() } = {}) {
@@ -62,7 +72,7 @@ async function onReport(interaction, config, { fetchFn = globalThis.fetch, now =
       today,
       tabs: tabs.map((t) => ({ title: t.title, header: t.header, rows: t.rows })),
       classes,
-      targets: { official: 50, officialCap: 60, apprenticeCap: 20, offDays: Number.isInteger(config.offWarnDays) ? config.offWarnDays : 5, needs: [defaults.healerClass, defaults.tankClass] },
+      targets: targetsOf(config),
       edit,
     });
     const file = new AttachmentBuilder(Buffer.from(html, 'utf8'), { name: fileNameOf(now) });
@@ -77,4 +87,4 @@ async function onReport(interaction, config, { fetchFn = globalThis.fetch, now =
   }
 }
 
-module.exports = { onReport, editBlock, fileNameOf, stamps, TEXTS };
+module.exports = { onReport, editBlock, fileNameOf, stamps, targetsOf, TEXTS };

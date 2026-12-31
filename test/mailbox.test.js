@@ -3,6 +3,7 @@
 // are installed BEFORE the handlers are required (they destructure at load time).
 const { describe, it, beforeEach, after, mock } = require('node:test');
 const assert = require('node:assert/strict');
+const vnDay = (d = new Date()) => new Date(d.getTime() + 7 * 3600 * 1000).toISOString().slice(0, 10); // the day in Vietnam time
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -284,6 +285,7 @@ describe('payloads', () => {
     assert.equal(v2.json[0].accent_color, 0xf1c40f);
     assert.equal(assertV2Message(ui.buildLetterCard(letter({ status: 'seen' }))).json[0].accent_color, 0x3498db);
     assert.equal(assertV2Message(ui.buildLetterCard(letter({ status: 'done' }))).json[0].accent_color, 0x2ecc71);
+    assert.doesNotThrow(() => ui.buildLetterCard(letter({ replies: undefined })), 'a letter without replies');
     assert.deepEqual(v2.buttons.map((b) => b.custom_id), ['mb:seen:12', 'mb:reply:12', 'mb:done:12']);
   });
   it('named card shows <@id> (rendered, never pinged: allowedMentions parse []); the last reply sits under a separator', () => {
@@ -403,7 +405,7 @@ describe('sending a letter', () => {
     const sealed = who.decryptSender(created[0].senderEnc, keys.privateKey, PASS);
     assert.equal(sealed.guildId, GUILD);
     assert.equal(sealed.h, mail.letterDigest(created[0].title, created[0].content));
-    assert.deepEqual(mail.flushDaily({ all: true, log: () => {} }), [{ guild: GUILD, day: new Date().toLocaleDateString('en-CA'), sent: 1 }]);
+    assert.deepEqual(mail.flushDaily({ all: true, log: () => {} }), [{ guild: GUILD, day: vnDay(), sent: 1 }]);
     assert.ok(!JSON.stringify(lines).includes(USER), 'the sender id is nowhere in the event log');
     assert.ok(!JSON.stringify(created).includes(USER) || created[0].senderId === null, 'plain id not stored');
     assert.ok(!JSON.stringify(created[0]).includes(USER));
@@ -504,7 +506,7 @@ describe('viewing replies by code', () => {
     await handler.handle(limited.i, ['mb', 'codeModal']);
     assert.ok(/quá nhiều lần/.test(last(limited.log, 'editReply').content));
     assert.equal(lines.filter((l) => l.ev === 'view_code').length, 0);
-    assert.deepEqual(mail.flushDaily({ all: true, log: () => {} })[0], { guild: GUILD, day: new Date().toLocaleDateString('en-CA'), viewed: 1, badCode: 5, ratelimited: 1 });
+    assert.deepEqual(mail.flushDaily({ all: true, log: () => {} })[0], { guild: GUILD, day: vnDay(), viewed: 1, badCode: 5, ratelimited: 1 });
     assert.ok(!JSON.stringify(lines).includes(USER));
   });
   it('parallel submits are charged before the first await: only 3 of 6 simultaneous sends make letters; a failed send is refunded', async () => {
@@ -538,13 +540,28 @@ describe('viewing replies by code', () => {
     assert.equal(mail.flushDaily({ all: true, log: () => {} })[0].postFailed, 1);
   });
   it('flushDaily writes mail.daily once per past day and keeps today\'s until asked', () => {
-    mail.countDaily(GUILD, 'sent', new Date(2026, 9, 12, 20, 3));
-    mail.countDaily(GUILD, 'sent', new Date(2026, 9, 12, 23, 59));
-    mail.countDaily(GUILD, 'viewed', new Date(2026, 9, 13, 1, 0));
+    mail.countDaily(GUILD, 'sent', new Date('2026-10-12T13:03:00Z')); // 20:03 in Vietnam
+    mail.countDaily(GUILD, 'sent', new Date('2026-10-12T16:59:00Z')); // 23:59
+    mail.countDaily(GUILD, 'viewed', new Date('2026-10-12T18:00:00Z')); // 01:00 on the 13th
     const written = [];
-    mail.flushDaily({ now: new Date(2026, 9, 13, 9, 0), log: (a, e, f) => written.push([a, e, f]) });
+    mail.flushDaily({ now: new Date('2026-10-13T02:00:00Z'), log: (a, e, f) => written.push([a, e, f]) });
     assert.deepEqual(written, [['mail', 'daily', { guild: GUILD, day: '2026-10-12', sent: 2 }]]);
-    assert.deepEqual(mail.flushDaily({ now: new Date(2026, 9, 14, 0, 1), log: () => {} }), [{ guild: GUILD, day: '2026-10-13', viewed: 1 }]);
+    assert.deepEqual(mail.flushDaily({ now: new Date('2026-10-13T17:01:00Z'), log: () => {} }), [{ guild: GUILD, day: '2026-10-13', viewed: 1 }]);
+  });
+  it('the exit hook writes today\'s counts too', () => {
+    mail.countDaily(GUILD, 'sent');
+    const hooks = () => process.listeners('exit').filter((f) => f === mail.flushOnExit || f.listener === mail.flushOnExit).length;
+    assert.equal(hooks(), 1);
+    mail.flushOnExit();
+    assert.equal(hooks(), 0, 'the hook removes itself');
+    const daily = lines.filter((l) => l.area === 'mail' && l.ev === 'daily');
+    assert.equal(daily.length, 1);
+    assert.equal(daily[0].sent, 1);
+    assert.deepEqual(mail.flushDaily({ all: true, log: () => {} }), [], 'nothing left');
+  });
+  it('days follow Vietnam time on a UTC server: 06:30 UTC is already the next day', () => {
+    mail.countDaily(GUILD, 'sent', new Date('2026-10-12T23:30:00Z')); // 06:30 on the 13th in Vietnam
+    assert.deepEqual(mail.flushDaily({ all: true, log: () => {} }), [{ guild: GUILD, day: '2026-10-13', sent: 1 }]);
   });
 });
 

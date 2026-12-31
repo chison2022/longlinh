@@ -1,5 +1,5 @@
 const { SlashCommandBuilder, PermissionFlagsBits, InteractionContextType, MessageFlags } = require('discord.js');
-const { getOrCreateConfig } = require('../../services/guildConfigService');
+const guildConfigService = require('../../services/guildConfigService');
 const { isAdmin } = require('../permissions');
 const { setupView } = require('../interactions/setup');
 const { NO_PERMISSION } = require('../interactions/common');
@@ -12,8 +12,10 @@ const data = new SlashCommandBuilder()
 
 async function execute(interaction) {
   await interaction.deferReply({ flags: MessageFlags.Ephemeral });
-  const config = await getOrCreateConfig(interaction.guildId);
-  if (!isAdmin(interaction.member, config, interaction.memberPermissions)) return interaction.editReply(NO_PERMISSION);
+  // the permission check first: someone who may not run /setup must not create the guild's settings row
+  const current = await guildConfigService.getConfigOrDefault(interaction.guildId);
+  if (!isAdmin(interaction.member, current, interaction.memberPermissions)) return interaction.editReply(NO_PERMISSION);
+  const config = await guildConfigService.getOrCreateConfig(interaction.guildId);
   return interaction.editReply(await setupView(interaction, config));
 }
 

@@ -266,15 +266,15 @@ async function cachedWrite(guildId, write) {
 
 // Creates the document if missing: only for /setup.
 function getOrCreateConfig(guildId) {
-  return cachedWrite(guildId, async () =>
-    rowToConfig(
-      await db.one(
-        `with ins as (insert into guilds (id, settings) values ($1, $2) on conflict (id) do nothing returning id, settings, created_at, updated_at)
-         select * from ins union all select id, settings, created_at, updated_at from guilds where id = $1 and not exists (select 1 from ins)`,
-        [guildId, JSON.stringify(newSettings(guildId))]
-      )
-    )
-  );
+  return cachedWrite(guildId, async () => {
+    const row = await db.one(
+      `with ins as (insert into guilds (id, settings) values ($1, $2) on conflict (id) do nothing returning id, settings, created_at, updated_at)
+       select * from ins union all select id, settings, created_at, updated_at from guilds where id = $1 and not exists (select 1 from ins)`,
+      [guildId, JSON.stringify(newSettings(guildId))]
+    );
+    // null: another insert of the same guild committed after this statement's snapshot (the insert skipped, the select saw nothing)
+    return rowToConfig(row || (await db.one('select id, settings, created_at, updated_at from guilds where id = $1', [guildId])));
+  });
 }
 
 async function updateConfig(guildId, patch) {
@@ -298,15 +298,22 @@ async function updateConfig(guildId, patch) {
   );
 }
 
-// Clears the stored dashboard ids only while the stored message id is still `messageId` (the one that just failed): a
-// dashboard stored meanwhile (e.g. by /setup) is kept. The cache entry is dropped either way. -> true when it cleared them.
-async function clearPanelIf(guildId, messageId) {
+// The stored message pairs that clearStoredIf may forget (fixed keys: they go into the SQL text).
+const STORED_MESSAGES = {
+  panel: ['panelChannelId', 'panelMessageId'],
+  eventPanel: ['eventPanelChannelId', 'eventPanelMessageId'],
+};
+
+// Clears a stored message's ids only while the stored message id is still `messageId` (the one that just failed), in one statement: a
+// message stored meanwhile (e.g. by /setup) is kept. The cache entry is dropped either way. -> true when it cleared them.
+async function clearStoredIf(guildId, kind, messageId) {
+  const [channelKey, messageKey] = STORED_MESSAGES[kind];
   let matched = false;
   await cachedWrite(guildId, async () => {
     const row = await db.one(
-      `update guilds set settings = settings || '{"panelChannelId": null, "panelMessageId": null}'::jsonb
-       where id = $1 and settings->>'panelMessageId' = $2 returning id, settings, created_at, updated_at`,
-      [guildId, String(messageId)]
+      `update guilds set settings = settings || $3::jsonb
+       where id = $1 and settings->>'${messageKey}' = $2 returning id, settings, created_at, updated_at`,
+      [guildId, String(messageId), JSON.stringify({ [channelKey]: null, [messageKey]: null })]
     );
     matched = !!row;
     return rowToConfig(row);
@@ -314,6 +321,8 @@ async function clearPanelIf(guildId, messageId) {
   cache.delete(guildId);
   return matched;
 }
+const clearPanelIf = (guildId, messageId) => clearStoredIf(guildId, 'panel', messageId);
+const clearEventPanelIf = (guildId, messageId) => clearStoredIf(guildId, 'eventPanel', messageId);
 
 async function listScheduledConfigs() {
   const rows = await db.q(`select id, settings, created_at, updated_at from guilds where (settings->'schedule'->>'enabled')::boolean and settings->>'announceChannelId' is not null`);
@@ -339,6 +348,7 @@ module.exports = {
   getOrCreateConfig,
   updateConfig,
   clearPanelIf,
+  clearEventPanelIf,
   listScheduledConfigs,
   listPanelConfigs,
   invalidPatch,

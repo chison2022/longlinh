@@ -14,13 +14,13 @@ const RULES = {
   war: { feature: 'tuyenKhien', actions: set('tk', 'tkpick', 'tkcarry', 'tkclear') },
   ev: { feature: 'events', actions: set('rp', 'ls', 'rules') }, // the event panel and the manager view stay
   mb: { feature: 'mailbox', actions: set('open', 'cat', 'anon', 'named', 'sendModal', 'view', 'codeModal') }, // seen / done / reply / replyModal are the manager's card
-  gate: { feature: 'gate', actions: set('member', 'guest', 'swguest', 'back', 'p', 'pick', 'free', 'freeModal', 'cls', 'send', 'gst', 'gyes', 'gback') }, // ok / no / noModal / rv / rvModal / tg are the approval card
+  gate: { feature: 'gate', actions: set('member', 'edit', 'join', 'chc', 'send', 'sendModal', 'guest', 'swguest', 'back', 'p', 'pick', 'free', 'freeModal', 'cls', 'gst', 'gyes', 'gback') }, // the join form and the old 3-step messages // ok / no / noModal / rv / rvModal / tg are the approval card
 };
 
 // -> the feature key a customId needs to be on, or null when it is not gated (core features, manager cards).
 function featureOf(customId) {
   const [prefix, action] = String(customId || '').split(':');
-  const rule = RULES[prefix];
+  const rule = Object.hasOwn(RULES, prefix) ? RULES[prefix] : null; // never a prototype member such as 'constructor'
   if (!rule) return null;
   return !rule.actions || rule.actions.has(action) ? rule.feature : null;
 }

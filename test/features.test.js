@@ -203,7 +203,7 @@ describe('old buttons of a switched-off feature (router)', () => {
     events: ['ev:rp:e1:yes', 'ev:ls:e1', 'ev:rules:e1'],
     mailbox: ['mb:open', 'mb:cat', 'mb:anon:idea', 'mb:named:idea', 'mb:sendModal:a:idea', 'mb:view', 'mb:codeModal'],
   };
-  const GATE_MEMBER = ['gate:member', 'gate:guest', 'gate:swguest', 'gate:back', 'gate:p:0:v', 'gate:pick:t', 'gate:free', 'gate:freeModal', 'gate:cls:t', 'gate:send:t'];
+  const GATE_MEMBER = ['gate:member', 'gate:edit', 'gate:join', 'gate:chc:t', 'gate:sendModal:t:0', 'gate:guest', 'gate:swguest', 'gate:back', 'gate:p:0:v', 'gate:pick:t', 'gate:free', 'gate:freeModal', 'gate:cls:t', 'gate:send:t'];
 
   it('each member-facing button answers ephemerally "Tính năng này đang tắt…" and its handler never runs (no side effect)', async () => {
     store.set(G, cfg({ features: ALL_OFF }));

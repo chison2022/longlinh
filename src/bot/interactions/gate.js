@@ -315,6 +315,12 @@ async function sendRequest(interaction, config, { roster, choice, className, uid
     const r = await grantMembership(interaction, request, config, 'auto');
     if (r.notes) return autoApproved(interaction, { request, adminChannelId, texts: ui.approvalTexts(cardInfo), notes: r.notes, name: choice.name, className: canonical, note });
     if (r.lost) return interaction.editReply(ui.buildPendingNotice(request));
+    if (r.gone) {
+      // the applicant left the server between sending and the approval: nothing to post for the managers
+      await gateService.decide(request._id, 'cancelled', { by: interaction.user.id, reason: 'đã rời server' });
+      logEvent('gate', 'cancel', { ...ixCtx(interaction), rid: String(request._id), reason: 'left', auto: true });
+      return interaction.editReply(ui.ephemeral('❌ Bạn không còn trong server nên yêu cầu đã huỷ.'));
+    }
     if (r.uidClash) {
       // nothing was approved: the request is cancelled without a cooldown and without using up the hourly limit, the member re-enters the ID
       await gateService.decide(request._id, 'cancelled', { by: interaction.user.id, reason: gateService.UID_CLASH_REASON });
@@ -331,7 +337,9 @@ async function sendRequest(interaction, config, { roster, choice, className, uid
   } catch (err) {
     console.error('[gate] cannot post the request card:', err.message);
     logEvent('gate', 'request', { ...ixCtx(interaction), result: 'card_failed', err });
-    await gateService.decide(request._id, 'cancelled', { by: interaction.user.id, reason: 'không gửi được thẻ tới quản lý' });
+    // not the member's fault: the reason keeps them out of the cooldown, and the attempt does not count towards the hourly limit
+    await gateService.decide(request._id, 'cancelled', { by: interaction.user.id, reason: gateService.CARD_FAILED_REASON });
+    gateService.unnoteRequest(interaction.guildId, interaction.user.id);
     return interaction.editReply(ui.ephemeral('❌ Không gửi được yêu cầu tới quản lý (bot thiếu quyền ở kênh duyệt). Hãy báo quản lý rồi thử lại.'));
   }
   logEvent('gate', 'request', { ...ixCtx(interaction), rid: String(request._id), gameInRoster: Boolean(choice.entry), free: choice.free, class: canonical, young: cardWarnings({ createdAt: createdAtOf(interaction.user.id), holder: null }).length > 0 });

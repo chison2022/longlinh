@@ -92,7 +92,7 @@ function buildLetterCard(letter) {
   if (letter.title) lines.push(`**${escapeMarkdown(defang(letter.title))}**`);
   lines.push(defang(letter.content), `-# ${who} · ${when}`);
   const container = new ContainerBuilder().setAccentColor(STATUS_COLORS[letter.status] || STATUS_COLORS.new).addTextDisplayComponents(textDisplay(lines.join('\n')));
-  const last = (letter.replies || [])[letter.replies.length - 1];
+  const last = (letter.replies || []).at(-1);
   if (last) {
     container.addSeparatorComponents(separator()).addTextDisplayComponents(textDisplay(`💬 <@${last.by}> · ${discordTs(new Date(last.at), 'R')}: ${truncate(defang(last.text), 1000)}`));
   }

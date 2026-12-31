@@ -46,7 +46,7 @@ function parseChangesFile(text, guildId) {
     if (c.op === 'uid' && !(str(c.from, 20) && str(c.to, 20))) throw broken(`ID game của ${game}`);
     if (c.op === 'note' && !(str(c.from, NOTE_MAX + 50) && str(c.to, NOTE_MAX))) throw broken(`ghi chú của ${game}`);
     if (c.op === 'attend' && !(typeof c.from === 'boolean' && typeof c.to === 'boolean' && str(c.war, 30) && WAR_KEY.test(c.war))) throw broken(`chuyên cần của ${game}`);
-    const key = `${c.op}|${gameRoster.nameKey(game)}|${c.war || ''}`;
+    const key = `${c.op}|${gameRoster.storedKey(game)}|${c.war || ''}`;
     if (seen.has(key)) throw broken(`${game} bị sửa hai lần`);
     seen.add(key);
     const out = { op: c.op, game, from: c.from, to: c.op === 'note' || c.op === 'uid' || c.op === 'cls' ? c.to.trim() : c.to };
@@ -62,7 +62,7 @@ async function loadState(guildId, match) {
   const chars = await db.q('select id, name, name_key, class_name, game_uid, note from game_characters where guild_id = $1 and left_at is null', [guildId]);
   const byKey = new Map(chars.map((c) => [c.name_key, c]));
   const linkOf = new Map(); // character name key -> { discordId, manual }
-  for (const m of (match && match.matched) || []) linkOf.set(gameRoster.nameKey(m.game.name), { discordId: m.discordId, manual: Boolean(m.manual) });
+  for (const m of (match && match.matched) || []) linkOf.set(gameRoster.storedKey(m.game.name), { discordId: m.discordId, manual: Boolean(m.manual) });
   return { byKey, linkOf };
 }
 
@@ -72,12 +72,12 @@ const sameText = (a, b) => String(a ?? '').trim() === String(b ?? '').trim();
 // people: Set of the Discord ids in the server; classes: config.classes; name(id) -> a Discord display name for the texts.
 async function planChanges(guildId, changes, { match, people, classes = [], name = (id) => id }) {
   const { byKey, linkOf } = await loadState(guildId, match);
-  const charName = (key) => [...byKey.values()].find((x) => gameRoster.nameKey(x.name) === key)?.name || key;
+  const charName = (key) => [...byKey.values()].find((x) => gameRoster.storedKey(x.name) === key)?.name || key;
   const movedTo = new Set(changes.filter((c) => c.op === 'link' && c.to).map((c) => c.to)); // people this file pairs with a character
   const relinked = new Set(); // characters this file re-pairs (links come first in the sorted changes)
   const holderOf = new Map([...linkOf].map(([key, l]) => [l.discordId, key])); // Discord id -> the character it is linked to now
-  const leaving = new Set(changes.filter((c) => c.op === 'link' && c.from).map((c) => `${c.from}|${gameRoster.nameKey(c.game)}`)); // pairs this file undoes
-  const uidTo = new Map(changes.filter((c) => c.op === 'uid').map((c) => [gameRoster.nameKey(c.game), c.to])); // the ID each character gets in this file
+  const leaving = new Set(changes.filter((c) => c.op === 'link' && c.from).map((c) => `${c.from}|${gameRoster.storedKey(c.game)}`)); // pairs this file undoes
+  const uidTo = new Map(changes.filter((c) => c.op === 'uid').map((c) => [gameRoster.storedKey(c.game), c.to])); // the ID each character gets in this file
   const plainClasses = new Set(classes.map((c) => plainClass(c) || c));
   const warIds = [...new Set(changes.filter((c) => c.op === 'attend').map((c) => WAR_KEY.exec(c.war)[1]))];
   const wars = warIds.length ? await db.q('select w.id, exists (select 1 from attendance_imports i where i.war_id = w.id) as imported from war_events w where w.guild_id = $1 and w.id = any($2)', [guildId, warIds]) : [];
@@ -90,16 +90,16 @@ async function planChanges(guildId, changes, { match, people, classes = [], name
       skip('không còn trong danh sách game');
       continue;
     }
-    const link = linkOf.get(gameRoster.nameKey(ch.name)) || null;
+    const link = linkOf.get(gameRoster.storedKey(ch.name)) || null;
     const curLink = link ? link.discordId : null;
     if (c.op === 'link') {
       if (curLink !== c.from) skip(`Discord đã đổi thành ${curLink ? name(curLink) : 'không ghép'} sau lúc tạo báo cáo`);
       else if (c.to && !people.has(c.to)) skip(`${name(c.to)} không còn trong server`);
-      else if (c.to && holderOf.has(c.to) && holderOf.get(c.to) !== gameRoster.nameKey(ch.name) && !leaving.has(`${c.to}|${holderOf.get(c.to)}`))
+      else if (c.to && holderOf.has(c.to) && holderOf.get(c.to) !== gameRoster.storedKey(ch.name) && !leaving.has(`${c.to}|${holderOf.get(c.to)}`))
         skip(`${name(c.to)} đang ghép cho nhân vật khác (${charName(holderOf.get(c.to))}) sau lúc tạo báo cáo`);
       else if (!c.to && link && !link.manual && !movedTo.has(curLink)) skip(`${name(curLink)} đang tự khớp vì tên Discord giống tên game: ghép người đó sang tên khác, hoặc gỡ role thành viên của họ`);
       else {
-        relinked.add(gameRoster.nameKey(ch.name));
+        relinked.add(gameRoster.storedKey(ch.name));
         out.push({ change: c, ok: true });
       }
     } else if (c.op === 'cls') {
@@ -113,7 +113,7 @@ async function planChanges(guildId, changes, { match, people, classes = [], name
       else if (cleaned.error) skip(cleaned.error);
       else {
         const holder = cleaned.uid ? await gameRoster.uidHolder(guildId, cleaned.uid, ch.id) : null;
-        const freed = holder && !holder.left && uidTo.has(gameRoster.nameKey(holder.name)) && uidTo.get(gameRoster.nameKey(holder.name)) !== cleaned.uid; // this file gives the holder another ID
+        const freed = holder && !holder.left && uidTo.has(gameRoster.storedKey(holder.name)) && uidTo.get(gameRoster.storedKey(holder.name)) !== cleaned.uid; // this file gives the holder another ID
         if (holder && !freed) skip(holder.left ? `ID này thuộc nhân vật ${holder.name} (đã rời bang)` : `ID game này đang thuộc nhân vật ${holder.name}`);
         else out.push({ change: c, ok: true });
       }
@@ -126,7 +126,7 @@ async function planChanges(guildId, changes, { match, people, classes = [], name
       if (!war) skip('không tìm thấy trận này');
       else if (!war.imported) skip('trận này chưa có kết quả nhập từ video');
       else if (!curLink) skip('chưa ghép Discord nên không ghi được chuyên cần');
-      else if (relinked.has(gameRoster.nameKey(ch.name))) skip('file này đổi cả Discord của nhân vật: nạp xong, tạo báo cáo mới rồi sửa chuyên cần sau');
+      else if (relinked.has(gameRoster.storedKey(ch.name))) skip('file này đổi cả Discord của nhân vật: nạp xong, tạo báo cáo mới rồi sửa chuyên cần sau');
       else {
         const came = Boolean(await db.one('select 1 as x from attendance_entries a join discord_members m on m.id = a.member_id where a.guild_id = $3 and a.war_id = $1 and a.round = $2 and m.discord_id = $4', [warId, Number(r || 1), guildId, curLink]));
         if (came !== c.from) skip(`chuyên cần trận này đã đổi sau lúc tạo báo cáo`);
@@ -169,8 +169,8 @@ async function applyChanges(guildId, items, { by, displayName = () => undefined 
         await gameRoster.setMappings(guildId, [{ discordId: c.to, gameName: c.game, displayName: displayName(c.to) }]);
       } else if (c.op === 'link') {
         const maps = await gameRoster.loadMappings(guildId);
-        const key = gameRoster.nameKey(c.game);
-        const holders = [...maps].filter(([, n]) => gameRoster.nameKey(n) === key).map(([id]) => id);
+        const key = gameRoster.storedKey(c.game);
+        const holders = [...maps].filter(([, n]) => gameRoster.storedKey(n) === key).map(([id]) => id);
         if (holders.length) await gameRoster.removeMappings(guildId, holders);
       } else if (c.op === 'cls') {
         await db.q('update game_characters set class_name = $3, updated_at = now() where guild_id = $1 and name_key = $2 and left_at is null', [guildId, gameRoster.storedKey(c.game), c.to]);

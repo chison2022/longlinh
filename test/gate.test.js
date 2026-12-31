@@ -1854,6 +1854,33 @@ describe('🆔 game ID at the gate (required)', () => {
     assert.equal(reqs.at(-1).status, 'approved');
     assert.ok(w.rec.roleCalls.some((c) => c[0] === 'add' && c[2].includes('r-member')));
   });
+  it('auto-approval when the applicant already left: the request is cancelled and no card is posted', async () => {
+    config.gateAutoApprove = true;
+    const w = world({ members: [[ADMIN, 'Quản Lý', []]] });
+    const realFetch = w.guild.members.fetch;
+    w.guild.members.fetch = async (id) => {
+      if (id === USER) throw Object.assign(new Error('Unknown Member'), { code: 10007 });
+      return realFetch(id);
+    };
+    const s = interactionOf(w);
+    await gate.handle(s.i, ['gate', 'sendModal', `r1-${VER}`, '0']);
+    assert.equal(reqs.at(-1).status, 'cancelled');
+    assert.equal(w.rec.sent.filter((x) => x[0] === 'c-admin').length, 0);
+    assert.match(last(s.log).content, /không còn trong server/);
+  });
+  it('a card that cannot be posted cancels with CARD_FAILED_REASON and gives the hourly attempt back', async () => {
+    const w = world({ members: [[ADMIN, 'Quản Lý', []]] });
+    w.guild.channels.cache.get('c-admin').send = async () => {
+      throw Object.assign(new Error('Missing Access'), { code: 50001 });
+    };
+    for (let n = 0; n < 4; n++) {
+      const s = interactionOf(w);
+      await gate.handle(s.i, ['gate', 'sendModal', `r1-${VER}`, '0']);
+      assert.equal(reqs.at(-1).status, 'cancelled', `attempt ${n}`);
+      assert.equal(reqs.at(-1).reason, gateService.CARD_FAILED_REASON);
+    }
+    assert.equal(gateService.requestBlockedUntil(GUILD, USER), null);
+  });
   it('clashes do not burn the 3-requests-per-hour limit', async () => {
     config.gateAutoApprove = true;
     claimResult = CLASH;

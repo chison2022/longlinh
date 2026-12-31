@@ -2,8 +2,9 @@
 const INTERVAL_MS = 5 * 60 * 1000;
 
 async function pingOnce({ url, isHealthy, fetchFn = globalThis.fetch, log = console }) {
-  if (!url || !isHealthy()) return false;
+  if (!url) return false;
   try {
+    if (!isHealthy()) return false; // inside the try: a throwing check must not become an unhandled rejection (fatal when packaged)
     const res = await fetchFn(url, { signal: AbortSignal.timeout(10000) });
     return res.ok;
   } catch (err) {
