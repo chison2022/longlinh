@@ -1,6 +1,6 @@
 const fs = require('fs');
 const path = require('path');
-const { Pool, Client } = require('pg');
+const { Pool } = require('pg');
 const { appRoot } = require('../src/paths');
 
 // Connection options for the Aiven PostgreSQL service: PG_URL from .env, TLS checked against the CA file in PG_CA (a path relative to
@@ -18,7 +18,6 @@ function pgOptions() {
   return { connectionString: u.toString(), ssl: { ca, rejectUnauthorized: true } };
 }
 
-const pgClient = () => new Client(pgOptions());
 // free plan: 20 connections in all. A dropped idle connection must not crash the bot: the pool replaces it on the next query.
 function pgPool(max = 5) {
   const pool = new Pool({ ...pgOptions(), max, idleTimeoutMillis: 60000, connectionTimeoutMillis: 15000 });
@@ -29,4 +28,4 @@ function pgPool(max = 5) {
 // Hide the password of a postgres:// URL inside an error message.
 const redactPg = (msg) => String(msg).replace(/postgres(ql)?:\/\/[^@\s/]+@/g, 'postgres$1://<redacted>@');
 
-module.exports = { pgOptions, pgClient, pgPool, redactPg };
+module.exports = { pgOptions, pgPool, redactPg };

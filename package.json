@@ -41,7 +41,6 @@
       "assets/fonts/*",
       "assets/xep-doi/*",
       "db/schema.sql",
-      "activity/schema.sql",
       "config/mailbox-public.pem",
       "node_modules/@napi-rs/canvas-win32-x64-msvc/*"
     ],

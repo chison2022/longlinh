@@ -138,7 +138,7 @@ function invalidPatch(patch) {
   if (has('rosterTarget') && !intIn(patch.rosterTarget, 1, defaults.officialCap)) return 'rosterTarget';
   if (has('offWarnDays') && !intIn(patch.offWarnDays, 0, 60)) return 'offWarnDays';
   if (has('classEmojis') && !(patch.classEmojis || []).every((x) => String(x.className || '').length <= 40 && (x.emoji == null || EMOJI_TOKEN.test(x.emoji)))) return 'classEmojis';
-  const maxLen = { gateGuildName: 60, gateWelcomeMember: 4000, gateWelcomeGuest: 2000 };
+  const maxLen = { gateGuildName: 60, gateWelcomeMember: 4000 };
   for (const [k, n] of Object.entries(maxLen)) if (has(k) && patch[k] != null && String(patch[k]).length > n) return k;
   if (has('schedule') && patch.schedule) {
     const sc = patch.schedule;
@@ -209,11 +209,9 @@ function defaultConfig(guildId) {
     gateAdminChannelId: null,
     gateAutoApprove: true,
     guestRoleId: null,
-    pendingRoleId: null,
     strangerRoleId: null,
     gateGuildName: null,
     gateWelcomeMember: null,
-    gateWelcomeGuest: null,
     offWarnDays: 5,
     rosterTarget: defaults.rosterTarget,
     groupCount: defaults.groupCount,

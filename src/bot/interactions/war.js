@@ -29,8 +29,6 @@ const STATUSES = ['join', 'absent']; // 'Dự bị' is no longer a member choice
 const RESERVE_GONE = 'Nút này đã cũ. Bấm ✅ Tham gia hoặc ❌ Vắng ở bài bang chiến.';
 const CLOSED = '🔒 Đã hết hạn đăng ký trận này.';
 const NOT_FOUND = 'Không tìm thấy bang chiến này (có thể đã bị xoá).';
-const NOT_PUBLISHED = 'Chưa công bố đội hình.';
-const ENDED = 'Bang chiến đã kết thúc.';
 
 // The confirmation after a click: what was saved and until when it can be changed.
 const recorded = (event, status, label) =>

@@ -1,5 +1,4 @@
 const { MessageFlags } = require('discord.js');
-const guildConfigService = require('../../services/guildConfigService');
 
 const NO_PERMISSION = '⛔ Bạn không có quyền dùng chức năng này.';
 

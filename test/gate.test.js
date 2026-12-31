@@ -317,14 +317,14 @@ describe('config defaults and the welcome texts', () => {
   it('a guild without a config has the gate off and nothing chosen', () => {
     const d = guildConfigService.defaultConfig(GUILD);
     assert.equal(d.gateEnabled, false);
-    for (const k of ['gateChannelId', 'gatePanelMessageId', 'gateAdminChannelId', 'guestRoleId', 'pendingRoleId', 'gateGuildName', 'gateWelcomeMember', 'gateWelcomeGuest']) assert.equal(d[k], null, k);
+    for (const k of ['gateChannelId', 'gatePanelMessageId', 'gateAdminChannelId', 'guestRoleId', 'gateGuildName', 'gateWelcomeMember']) assert.equal(d[k], null, k);
+    for (const k of ['pendingRoleId', 'gateWelcomeGuest']) assert.equal(k in d, false, `${k} is gone`);
   });
-  it('a config write bounds the welcome texts (4000 / 2000) and the guild name (60)', () => {
+  it('a config write bounds the welcome text (4000) and the guild name (60)', () => {
     const { invalidPatch } = guildConfigService;
     assert.equal(invalidPatch({ gateWelcomeMember: 'x'.repeat(4001) }), 'gateWelcomeMember');
-    assert.equal(invalidPatch({ gateWelcomeGuest: 'x'.repeat(2001) }), 'gateWelcomeGuest');
     assert.equal(invalidPatch({ gateGuildName: 'x'.repeat(61) }), 'gateGuildName');
-    assert.equal(invalidPatch({ gateWelcomeMember: 'x'.repeat(4000), gateWelcomeGuest: 'x'.repeat(2000), gateGuildName: null }), null);
+    assert.equal(invalidPatch({ gateWelcomeMember: 'x'.repeat(4000), gateGuildName: null }), null);
   });
   it('the default member text links the war, name-link, mailbox and event channels that are configured - and only those', () => {
     const text = gateService.defaultWelcomeMember(config, { name: 'Bang Thử Nghiệm' });

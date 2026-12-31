@@ -1,6 +1,5 @@
 // Member roster: who has not registered, and the "danh bạ" rows. Pure shaping (plain member infos, no discord.js
 // objects) plus ONE aggregation for the join counts.
-const db = require('../db');
 const { classFromRoles } = require('./registrationService');
 
 const NO_CLASS = 'Chưa có role phái';

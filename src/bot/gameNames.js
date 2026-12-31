@@ -25,8 +25,8 @@ function noteState(where, state) {
 // guild -> Map(discordId -> game name) for the people paired by hand or matched exactly with the latest roster. Reads the member
 // cache as it is (no fetch): this runs on every board click and for members' own buttons, hence the short cache and the
 // names-only read of the roster.
-async function loadGameInfo(guild) {
-  const none = { names: new Map(), sources: new Map() };
+async function loadGameNames(guild) {
+  const none = new Map();
   try {
     const members = guild && guild.members && guild.members.cache;
     if (!guild || !members) return none;
@@ -36,19 +36,16 @@ async function loadGameInfo(guild) {
     const key = String(guild.id);
     const epoch = gameRoster.epochOf(key);
     const hit = cache.get(key);
-    if (hit && hit.epoch === epoch && Date.now() - hit.at < TTL_MS) return hit.info;
+    if (hit && hit.epoch === epoch && Date.now() - hit.at < TTL_MS) return hit.names;
     const infos = [...members.values()].map(memberInfo).map((m) => ({ id: m.id, name: m.name, bot: m.bot, roleIds: m.roleIds }));
     const found = await gameRoster.matchGuild(guild.id, infos, await gameRoster.latest(guild.id, 'members.name'));
-    const info = found ? { names: gameRoster.gameNameMap(found.match), sources: gameRoster.nameSources(found.match) } : none;
-    cache.set(key, { info, at: Date.now(), epoch }); // epoch read BEFORE the load: a change meanwhile makes this entry stale at once
-    return info;
+    const names = found ? gameRoster.gameNameMap(found.match) : none;
+    cache.set(key, { names, at: Date.now(), epoch }); // epoch read BEFORE the load: a change meanwhile makes this entry stale at once
+    return names;
   } catch (err) {
     console.error('[gameNames] cannot load the game names:', err.message);
     return none;
   }
 }
-
-// guild -> Map(discordId -> game name) (see loadGameInfo).
-const loadGameNames = async (guild) => (await loadGameInfo(guild)).names;
 
 module.exports = { loadGameNames, invalidateGameNames, noteState };

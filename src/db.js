@@ -130,7 +130,6 @@ function makeDb() {
 
   // Creates the tables when the database is empty (a fresh service or a test database). Never alters existing tables: db/schema.sql is
   // the only source of truth, a database made from an older one is recreated, not migrated.
-  const MIGRATIONS = [];
   const OLD_SCHEMA_MESSAGE =
     'Cơ sở dữ liệu đang theo schema cũ (không có bảng tk_links): xóa và tạo lại từ db/schema.sql, không chạy bot trên DB này. / ' +
     'The database has the old schema (no tk_links table): drop it and recreate it from db/schema.sql; the bot does not run against it.';
@@ -139,7 +138,6 @@ function makeDb() {
     const row = await one("select to_regclass('public.guilds') as t, to_regclass('public.tk_links') as links");
     if (row && row.t) {
       if (!row.links) throw new Error(OLD_SCHEMA_MESSAGE);
-      for (const sql of MIGRATIONS) await q(sql);
       return false;
     }
     const c = current();
