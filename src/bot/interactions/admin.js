@@ -298,8 +298,9 @@ Chưa đăng ký:`;
     try {
       const channel = await interaction.client.channels.fetch(channelId);
       for (const content of messages) {
-        await channel.send({ content, allowedMentions: { parse: ['users'] } });
+        const msg = await channel.send({ content, allowedMentions: { parse: ['users'] } });
         sent++;
+        await warService.trackMessage(event, channel.id, msg.id); // deleted once the war is done
       }
     } catch (err) {
       console.error('[admin] unreg ping:', err.message);

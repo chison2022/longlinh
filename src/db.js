@@ -157,20 +157,37 @@ function makeDb() {
   const SCHEMA_FILE = path.join(__dirname, '..', 'db', 'schema.sql');
 
   // Creates the tables when the database is empty (a fresh service or a test database). Never alters existing tables: db/schema.sql is
-  // the only source of truth, a database made from an older one is recreated, not migrated.
+  // the only source of truth, a database made from an older one is recreated, not migrated. The one exception is UPGRADE_SQL: tables
+  // added later, created with `if not exists` on a database made from an earlier db/schema.sql (same DDL as there).
   const OLD_SCHEMA_MESSAGE =
     'Cơ sở dữ liệu đang theo schema cũ (không có bảng tk_links): xóa và tạo lại từ db/schema.sql, không chạy bot trên DB này. / ' +
     'The database has the old schema (no tk_links table): drop it and recreate it from db/schema.sql; the bot does not run against it.';
 
+  const UPGRADE_SQL = `create table if not exists war_messages (
+  message_id   text primary key,
+  guild_id     text not null,
+  war_id       char(24) not null,
+  channel_id   text not null,
+  attempt_at   timestamptz,                -- last failed delete: retried an hour later
+  created_at   timestamptz not null default now(),
+  foreign key (guild_id, war_id) references war_events (guild_id, id) on delete cascade
+);
+create index if not exists war_messages_war on war_messages (war_id);`;
+
   async function ensureSchema() {
     const row = await one("select to_regclass('public.guilds') as t, to_regclass('public.tk_links') as links");
+    const c = current();
+    const run = (sql) => (c.exec ? c.exec(sql) : c.query(sql));
     if (row && row.t) {
       if (!row.links) throw new Error(OLD_SCHEMA_MESSAGE);
+      try {
+        await run(UPGRADE_SQL);
+      } catch (err) {
+        if (!['23505', '42P07'].includes(err.code)) throw err; // another process (an import script) created it at the same moment
+      }
       return false;
     }
-    const c = current();
-    const sql = fs.readFileSync(SCHEMA_FILE, 'utf8');
-    await (c.exec ? c.exec(sql) : c.query(sql));
+    await run(fs.readFileSync(SCHEMA_FILE, 'utf8'));
     return true;
   }
 

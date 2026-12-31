@@ -46,7 +46,7 @@ for (const name of ['listNoticeConfigs', 'loadLinked', 'claimNotice', 'saveNotic
 // the off-notice step is a module object read at call time (the leave service is gone: its calls are never recorded); the off notice has its own tests (offNotice.test.js)
 offNotice.noticeDue = record('offNoticeDue');
 // warService is used as a namespace object, so these are looked up at call time.
-for (const name of ['findFinished', 'markDone', 'findDueLocks', 'lockEvent', 'findDueReminders', 'claimReminder', 'listActiveEvents', 'findEventByStart', 'createEvent']) {
+for (const name of ['findFinished', 'markDone', 'findDueLocks', 'lockEvent', 'findDueReminders', 'claimReminder', 'listActiveEvents', 'findEventByStart', 'createEvent', 'trackMessage', 'retireDoneCards', 'listCleanup', 'forgetMessage', 'markCleanupFailed']) {
   warService[name] = record(name);
 }
 
@@ -67,6 +67,11 @@ function defaultStubs() {
     listActiveEvents: async () => [],
     findEventByStart: async () => null,
     createEvent: async (data) => ({ ...data, _id: 'new-event' }),
+    trackMessage: async () => true,
+    retireDoneCards: async () => [],
+    listCleanup: async () => [],
+    forgetMessage: async () => {},
+    markCleanupFailed: async () => {},
     listRegistrations: async () => [],
     getConfig: async () => null,
     listScheduledConfigs: async () => [],
@@ -101,7 +106,7 @@ const callsOf = (name) => calls.filter((c) => c[0] === name).map((c) => c.slice(
 // Fake client: one channel that records sends, one guild with members.
 function makeClient({ members = [], fetchMembersError = null } = {}) {
   const sent = [];
-  const channel = { id: 'chan', send: async (payload) => sent.push(payload) };
+  const channel = { id: 'chan', send: async (payload) => ({ id: `sent${sent.push(payload)}` }) };
   const coll = new Collection(members.map((m) => [m.id, m]));
   const client = {
     sent,
@@ -139,6 +144,22 @@ describe('scheduler.tick – finish/lock', () => {
     await tick(client, NOW);
     assert.deepEqual(callsOf('findFinished'), [[NOW, 12]]);
     assert.deepEqual(callsOf('scheduleRefresh'), [[client, 'e1', 0]]);
+  });
+  it('a war that turns done has its card retired before the refresh (no edit of a card about to be deleted)', async () => {
+    stubs.findFinished = async () => [{ _id: 'e1' }];
+    stubs.markDone = async () => ({ _id: 'e1', status: 'done' });
+    await tick(makeClient(), NOW);
+    const order = calls.map((c) => c[0]).filter((n) => n === 'retireDoneCards' || n === 'scheduleRefresh');
+    assert.deepEqual(order.slice(0, 2), ['retireDoneCards', 'scheduleRefresh']);
+    assert.deepEqual(callsOf('retireDoneCards')[0], ['e1']);
+  });
+  it('a failed retire still refreshes the war (the cleanup step retries the retire later)', async () => {
+    stubs.findFinished = async () => [{ _id: 'e1' }];
+    stubs.markDone = async () => ({ _id: 'e1', status: 'done' });
+    stubs.retireDoneCards = async (id) => { if (id === 'e1') throw new Error('db down'); return []; };
+    const client = makeClient();
+    await tick(client, NOW);
+    assert.deepEqual(callsOf('scheduleRefresh')[0], [client, 'e1', 0]);
   });
   it('locks due events and refreshes them immediately', async () => {
     stubs.findDueLocks = async () => [{ _id: 'a' }, { _id: 'b' }];
@@ -182,6 +203,42 @@ describe('scheduler.tick – finish/lock', () => {
   });
 });
 
+describe('scheduler.tick – deleting the messages of done wars', () => {
+  const gone = (code) => Object.assign(new Error(`code ${code}`), { code });
+  it('runs last; deletes up to 5, a gone message counts as deleted, any other failure is marked and kept', async () => {
+    stubs.retireDoneCards = async () => ['w9'];
+    stubs.listCleanup = async () => [
+      { _id: 'm1', messageId: 'm1', channelId: 'c1', warId: 'w1', guildId: GUILD },
+      { _id: 'm2', messageId: 'm2', channelId: 'c1', warId: 'w1', guildId: GUILD },
+      { _id: 'm3', messageId: 'm3', channelId: 'c2', warId: 'w1', guildId: GUILD },
+      { _id: 'm4', messageId: 'm4', channelId: 'gone', warId: 'w1', guildId: GUILD },
+    ];
+    const deleted = [];
+    const channel = (id) => ({ id, messages: { delete: async (m) => { if (m === 'm2') throw gone(10008); if (m === 'm3') throw gone(50001); deleted.push(m); } } });
+    const client = { channels: { fetch: async (id) => { if (id === 'gone') throw gone(10003); return channel(id); } } };
+    await tick(client, NOW);
+    assert.deepEqual(callsOf('listCleanup'), [[5, new Date(NOW.getTime() - 3600e3)]]);
+    assert.deepEqual(deleted, ['m1']);
+    assert.deepEqual(callsOf('forgetMessage').map((c) => c[0]), ['m1', 'm2', 'm4']);
+    assert.deepEqual(callsOf('markCleanupFailed'), [['m3', NOW]]);
+    assert.ok(callsOf('scheduleRefresh').some((c) => c[1] === 'w9'), 'a card retired here drops the war from the dashboard');
+    const names = calls.map((c) => c[0]);
+    assert.ok(names.lastIndexOf('offNoticeDue') < names.indexOf('listCleanup'), 'the cleanup is the last step');
+  });
+  it('gives a message up when it fails again a week after its war started; a first failure is only marked', async () => {
+    const old = new Date(NOW.getTime() - 8 * 24 * 3600e3);
+    stubs.listCleanup = async () => [
+      { _id: 'm1', messageId: 'm1', channelId: 'c1', warId: 'w1', guildId: GUILD, attemptAt: new Date(NOW.getTime() - 2 * 3600e3), startAt: old },
+      { _id: 'm2', messageId: 'm2', channelId: 'c1', warId: 'w1', guildId: GUILD, attemptAt: null, startAt: old },
+      { _id: 'm3', messageId: 'm3', channelId: 'c1', warId: 'w2', guildId: GUILD, attemptAt: new Date(NOW.getTime() - 2 * 3600e3), startAt: new Date(NOW.getTime() - 24 * 3600e3) },
+    ];
+    const client = { channels: { fetch: async (id) => ({ id, messages: { delete: async () => { throw gone(50013); } } }) } };
+    await tick(client, NOW);
+    assert.deepEqual(callsOf('forgetMessage').map((c) => c[0]), ['m1']);
+    assert.deepEqual(callsOf('markCleanupFailed').map((c) => c[0]), ['m2', 'm3']);
+  });
+});
+
 describe('scheduler.tick – reminders', () => {
   const event = {
     _id: 'ev1',
@@ -212,6 +269,7 @@ describe('scheduler.tick – reminders', () => {
     for (const n of [2, 3, 4]) assert.ok(!msg.content.includes(`<@${sid(n)}>`), `should not ping ${n}`);
     assert.deepEqual(msg.allowedMentions, { parse: ['users'] });
     assert.ok(msg.content.includes('https://discord.com/channels/'));
+    assert.deepEqual(callsOf('trackMessage').map((c) => c.slice(1)), [['chan', 'sent1']], 'the reminder is deleted with the war later');
   });
   it('splits large reminder lists into messages under 2000 chars', async () => {
     stubs.findDueReminders = async () => [event];

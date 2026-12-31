@@ -1,6 +1,7 @@
 // The "registration is open" role ping: when the scheduler auto-posts a war message and the guild turned schedule.openPing on, ONE extra short
 // message tags the member role (config.memberRoleId) so people tick their registration. Only that role is allowed to be mentioned; nothing
-// here may fail the war post (the caller also catches). At most once per war: warService.claimOpenPing takes the right first.
+// here may fail the war post (the caller also catches). At most once per war: warService.claimOpenPing takes the right first. The ping is
+// tracked (war_messages), so the scheduler deletes it when the war is done.
 const warService = require('../services/warService');
 const { discordTs } = require('../utils/time');
 const { logEvent } = require('../eventLog');
@@ -20,7 +21,8 @@ async function sendOpenPing(client, config, event) {
   try {
     if (!(await warService.claimOpenPing(event._id))) return false; // already pinged (a retry / restart)
     const channel = await client.channels.fetch(event.channelId || config.announceChannelId);
-    await channel.send(buildOpenPing(event, roleId));
+    const msg = await channel.send(buildOpenPing(event, roleId));
+    await warService.trackMessage(event, channel.id, msg.id); // deleted with the war's other messages once it is done
     logEvent('sched', 'open_ping', { result: 'sent', eid: String(event._id), guild: event.guildId });
     return true;
   } catch (err) {

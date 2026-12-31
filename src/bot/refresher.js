@@ -171,6 +171,7 @@ async function moveWarMessage(client, config, event) {
     await oldChannel.messages.delete(event.messageId);
   } catch (err) {
     oldDelete = GONE_CODES.has(err.code) ? 'gone' : 'failed'; // the old post is already gone
+    if (oldDelete === 'failed') await warService.trackMessage(event, event.channelId, event.messageId); // the done-war cleanup tries again
     console.warn(`[refresh] event ${event._id}: old message ${event.messageId} not deleted: ${err.message}`);
   }
   return { moved: true, event: { ...event, channelId: channel.id, messageId: msg.id }, oldDelete };

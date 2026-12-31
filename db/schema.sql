@@ -8,7 +8,8 @@
 -- - Per-guild rows carry guild_id and reference their parents through (guild_id, id) composite keys (every per-guild parent has
 --   unique (guild_id, id)), so a row can never point at another guild's member, character, war or import. A nullable reference uses
 --   `on delete set null (col)` (PostgreSQL >= 15): only that column is cleared, guild_id stays.
--- - No migrations: a database is made from this file only (an older database is recreated, src/db.js refuses it).
+-- - No migrations: a database is made from this file only (an older database is recreated, src/db.js refuses it). One exception:
+--   src/db.js UPGRADE_SQL adds tables that came later (`create ... if not exists`) to a database made from an earlier version of this file.
 -- - Dropped on purpose (off and empty on 2026-10-21): violations, prize draws / drafts, leave requests.
 -- - Only the data the bot uses: names shown in lists come from discord_members (no per-row display name copies).
 
@@ -142,6 +143,20 @@ create table war_events (
 );
 create index war_events_guild_status on war_events (guild_id, status, start_at desc);
 create index war_events_due on war_events (status, deadline_at);
+
+-- Bot messages of a war that the scheduler deletes from Discord once the war is done (scheduler.cleanupWarMessages): the open ping, the
+-- reminders, the lineup post, a card a move could not delete, and the war card itself (moved here when the war turns done).
+-- Keep in step with UPGRADE_SQL in src/db.js.
+create table war_messages (
+  message_id   text primary key,
+  guild_id     text not null,
+  war_id       char(24) not null,
+  channel_id   text not null,
+  attempt_at   timestamptz,                -- last failed delete: retried an hour later
+  created_at   timestamptz not null default now(),
+  foreign key (guild_id, war_id) references war_events (guild_id, id) on delete cascade
+);
+create index war_messages_war on war_messages (war_id);
 
 create table registrations (
   war_id        char(24) not null,

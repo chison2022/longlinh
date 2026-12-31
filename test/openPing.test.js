@@ -23,7 +23,7 @@ beforeEach(async () => {
   await warService.setMessage(made._id, 'chan1', 'msg1');
   event = await warService.getEvent(made._id);
   sent = [];
-  client = { channels: { fetch: async () => ({ send: async (p) => sent.push(p) }) } };
+  client = { channels: { fetch: async () => ({ id: 'chan1', send: async (p) => ({ id: `ping${sent.push(p)}` }) }) } };
 });
 
 describe('openPing', () => {
@@ -37,6 +37,8 @@ describe('openPing', () => {
     assert.ok(!content.includes('!'), 'no exclamation mark');
     assert.ok(content.includes(`https://discord.com/channels/${G}/chan1/msg1`));
     assert.ok(!/@everyone|@here|<@\d/.test(content));
+    const rows = await db.q('select message_id, channel_id, war_id from war_messages');
+    assert.deepEqual(rows, [{ message_id: 'ping1', channel_id: 'chan1', war_id: String(event._id) }], 'tracked: deleted with the war once it is done');
   });
   it('never twice: the claim is in the database, so a retry or a restart does not ping again', async () => {
     assert.equal(await sendOpenPing(client, config(), event), true);
