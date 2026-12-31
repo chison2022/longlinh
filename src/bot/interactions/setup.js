@@ -1,5 +1,5 @@
-const { getOrCreateConfig, updateConfig, isOn } = require('../../services/guildConfigService');
-const { FEATURES, FEATURE_KEYS, featuresOf } = require('../../services/features');
+const { getOrCreateConfig, updateConfig } = require('../../services/guildConfigService');
+const { FEATURES, FEATURE_KEYS, featuresOf, isOn } = require('../../services/features');
 const warService = require('../../services/warService');
 const { isAdmin } = require('../permissions');
 const { buildSetupView } = require('../ui/panel');
@@ -273,78 +273,49 @@ async function refreshAfterToggle(client, guildId) {
   }
 }
 
-// Posts / refreshes the member panel "Liên kết tên trong game" in the chosen channel.
-async function postGnPanel(interaction, config) {
+// One panel posted / refreshed from /setup: the log line and the answer are the same for every panel. `what` names it in the answer.
+async function postOne(interaction, { ev, tag, what, channelId, post, perms = 'Xem kênh, Gửi tin nhắn' }) {
+  try {
+    const res = await post();
+    logEvent('setup', ev, { ...ixCtx(interaction), result: res.action, channel: res.channelId });
+    return `✅ Đã ${res.action === 'edited' ? 'làm mới' : 'đăng'} ${what} ở <#${res.channelId}>.`;
+  } catch (err) {
+    console.error(`[setup] post ${tag}:`, err.message);
+    logEvent('setup', ev, { ...ixCtx(interaction), result: 'error', channel: channelId, err });
+    return `❌ Không gửi được vào <#${channelId}>. Kiểm tra quyền của bot (${perms}).`;
+  }
+}
+
+// The member panel "Liên kết tên trong game" in the chosen channel.
+function postGnPanel(interaction, config) {
   if (!config.gnChannelId) return '⚠️ Hãy chọn kênh liên kết tên trước.';
-  try {
-    const res = await postOrUpdateGnPanel(interaction.client, config);
-    logEvent('setup', 'gn_panel_posted', { ...ixCtx(interaction), result: res.action, channel: res.channelId });
-    return res.action === 'edited' ? `✅ Đã làm mới bảng liên kết tên ở <#${res.channelId}>.` : `✅ Đã đăng bảng liên kết tên ở <#${res.channelId}>.`;
-  } catch (err) {
-    console.error('[setup] post gn panel:', err.message);
-    logEvent('setup', 'gn_panel_posted', { ...ixCtx(interaction), result: 'error', channel: config.gnChannelId, err });
-    return `❌ Không gửi được vào <#${config.gnChannelId}>. Kiểm tra quyền của bot (Xem kênh, Gửi tin nhắn).`;
-  }
+  return postOne(interaction, { ev: 'gn_panel_posted', tag: 'gn panel', what: 'bảng liên kết tên', channelId: config.gnChannelId, post: () => postOrUpdateGnPanel(interaction.client, config) });
 }
 
-// Posts / refreshes the gate panel "Chào mừng" in the gate channel.
-async function postGatePanel(interaction, config) {
+// The gate panel "Chào mừng" in the gate channel.
+function postGatePanel(interaction, config) {
   if (!config.gateChannelId) return '⚠️ Hãy chọn kênh cổng vào trước.';
-  try {
-    const res = await postOrUpdateGatePanel(interaction.client, config);
-    logEvent('setup', 'gate_panel_posted', { ...ixCtx(interaction), result: res.action, channel: res.channelId });
-    return res.action === 'edited' ? `✅ Đã làm mới bảng cổng vào ở <#${res.channelId}>.` : `✅ Đã đăng bảng cổng vào ở <#${res.channelId}>.`;
-  } catch (err) {
-    console.error('[setup] post gate panel:', err.message);
-    logEvent('setup', 'gate_panel_posted', { ...ixCtx(interaction), result: 'error', channel: config.gateChannelId, err });
-    return `❌ Không gửi được vào <#${config.gateChannelId}>. Kiểm tra quyền của bot (Xem kênh, Gửi tin nhắn).`;
-  }
+  return postOne(interaction, { ev: 'gate_panel_posted', tag: 'gate panel', what: 'bảng cổng vào', channelId: config.gateChannelId, post: () => postOrUpdateGatePanel(interaction.client, config) });
 }
 
-// Posts / refreshes the member panel "Hòm thư góp ý" in the chosen channel.
-async function postMailPanel(interaction, config) {
+// The member panel "Hòm thư góp ý" in the chosen channel.
+function postMailPanel(interaction, config) {
   if (!config.mailChannelId) return '⚠️ Hãy chọn kênh đặt bảng hòm thư trước.';
   if (!inboxOf(config)) return '⚠️ Hãy chọn kênh nhận thư (hoặc kênh admin) trước.';
-  try {
-    const res = await postOrUpdateMailPanel(interaction.client, config);
-    logEvent('setup', 'mail_panel_posted', { ...ixCtx(interaction), result: res.action, channel: res.channelId });
-    return res.action === 'edited' ? `✅ Đã làm mới bảng hòm thư ở <#${res.channelId}>.` : `✅ Đã đăng bảng hòm thư ở <#${res.channelId}>.`;
-  } catch (err) {
-    console.error('[setup] post mail panel:', err.message);
-    logEvent('setup', 'mail_panel_posted', { ...ixCtx(interaction), result: 'error', channel: config.mailChannelId, err });
-    return `❌ Không gửi được vào <#${config.mailChannelId}>. Kiểm tra quyền của bot (Xem kênh, Gửi tin nhắn).`;
-  }
+  return postOne(interaction, { ev: 'mail_panel_posted', tag: 'mail panel', what: 'bảng hòm thư', channelId: config.mailChannelId, post: () => postOrUpdateMailPanel(interaction.client, config) });
 }
 
-// Posts / refreshes the persistent event management panel in the management channel (event channel, else the admin channel).
-async function postEventPanel(interaction, config) {
+// The persistent event management panel in the management channel (event channel, else the admin channel).
+function postEventPanel(interaction, config) {
   const channelId = eventAdminChannelOf(config);
   if (!channelId) return '⚠️ Hãy chọn kênh quản lý sự kiện (hoặc kênh admin) trước.';
-  try {
-    const res = await postOrUpdateEventPanel(interaction.client, config);
-    logEvent('setup', 'event_panel_posted', { ...ixCtx(interaction), result: res.action, channel: res.channelId });
-    return res.action === 'edited' ? `✅ Đã làm mới bảng quản lý sự kiện ở <#${res.channelId}>.` : `✅ Đã đăng bảng quản lý sự kiện ở <#${res.channelId}>.`;
-  } catch (err) {
-    console.error('[setup] post event panel:', err.message);
-    logEvent('setup', 'event_panel_posted', { ...ixCtx(interaction), result: 'error', channel: channelId, err });
-    return `❌ Không gửi được vào <#${channelId}>. Kiểm tra quyền của bot (Xem kênh, Gửi tin nhắn).`;
-  }
+  return postOne(interaction, { ev: 'event_panel_posted', tag: 'event panel', what: 'bảng quản lý sự kiện', channelId, post: () => postOrUpdateEventPanel(interaction.client, config) });
 }
 
-// Edits the stored dashboard when it still exists, else posts a new one (and stores its ids).
-async function postPanel(interaction, config) {
+// The dashboard: the stored one is edited when it still exists, else a new one is posted (and its ids stored).
+function postPanel(interaction, config) {
   if (!config.announceChannelId || !config.adminChannelId) return '⚠️ Hãy chọn kênh thông báo và kênh admin trước.';
-  try {
-    const res = await postOrUpdatePanel(interaction.client, config);
-    logEvent('setup', 'panel_posted', { ...ixCtx(interaction), result: res.action, channel: res.channelId });
-    return res.action === 'edited'
-      ? `✅ Đã làm mới bảng điều khiển ở <#${res.channelId}>.`
-      : `✅ Đã đăng bảng điều khiển ở <#${res.channelId}>.`;
-  } catch (err) {
-    console.error('[setup] post panel:', err.message);
-    logEvent('setup', 'panel_posted', { ...ixCtx(interaction), result: 'error', channel: config.adminChannelId, err });
-    return `❌ Không gửi được vào <#${config.adminChannelId}>. Kiểm tra quyền của bot (Xem kênh, Gửi tin nhắn, Nhúng liên kết).`;
-  }
+  return postOne(interaction, { ev: 'panel_posted', tag: 'panel', what: 'bảng điều khiển', channelId: config.adminChannelId, perms: 'Xem kênh, Gửi tin nhắn, Nhúng liên kết', post: () => postOrUpdatePanel(interaction.client, config) });
 }
 
 module.exports = { handle, setupView };

@@ -1,16 +1,15 @@
 // The role a member picks on the war message (pure: no Discord, no DB); the admins arrange the teams themselves.
-// Texts come from config/defaults.js (roles). 'any' = "tùy lead sắp xếp". Older rows and old selects may still say mid / mobile / supply.
+// Texts come from config/defaults.js (roles). 'any' = "tùy lead sắp xếp". The schema allows nothing else (the old mid / mobile /
+// supply were mapped once, at the migration).
 const defaults = require('../../config/defaults');
 
 const ROLE_IDS = ['def', 'cong', 'daytru', 'vattu'];
 const ROLE_PREFS = [...ROLE_IDS, 'any'];
-const LEGACY_ROLES = { mid: 'cong', mobile: 'daytru', supply: 'vattu' };
+// Any value -> one of ROLE_PREFS (unknown / missing = 'any').
+const normalizeRole = (p) => (ROLE_PREFS.includes(p) ? p : 'any');
 
-// Any saved value -> one of ROLE_PREFS (legacy wishes are mapped when read; unknown / missing = 'any').
-const normalizeRole = (p) => (ROLE_PREFS.includes(p) ? p : LEGACY_ROLES[p] || 'any');
-
-// A value a role select may send (an old message may still send mid / mobile / supply).
-const isRoleValue = (v) => ROLE_PREFS.includes(v) || Object.prototype.hasOwnProperty.call(LEGACY_ROLES, v);
+// A value the role select may send.
+const isRoleValue = (v) => ROLE_PREFS.includes(v);
 
 // "🛡️ Def" / "⚔️ Công" ...; 'any' -> "🤷 Không biết — tùy lead sắp xếp"
 const roleName = (value) => defaults.roles[normalizeRole(value)].label;

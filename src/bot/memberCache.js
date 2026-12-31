@@ -54,4 +54,10 @@ function clearMemberCache() {
   inflight.clear();
 }
 
-module.exports = { ensureMembers, MEMBERS_WARNING, clearMemberCache, isComplete };
+// The bot left the guild: nothing of it is kept.
+function forgetGuild(guildId) {
+  fetched.delete(guildId);
+  inflight.delete(guildId);
+}
+
+module.exports = { ensureMembers, MEMBERS_WARNING, clearMemberCache, forgetGuild, isComplete };

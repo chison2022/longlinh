@@ -112,7 +112,6 @@ const EVENT_SQL = `select w.id as "_id", w.guild_id as "guildId", w.title, w.sta
   w.lineup_note as "lineupNote", w.published_at as "publishedAt", w.open_pinged_at as "openPingedAt", w.created_at as "createdAt", w.updated_at as "updatedAt"
   from war_events w`;
 
-const res = (n) => ({ matchedCount: n, modifiedCount: n, acknowledged: true });
 
 function getEvent(eventId) {
   if (!db.isId(String(eventId))) return Promise.resolve(null);
@@ -174,14 +173,14 @@ async function createEvent(data) {
 }
 
 async function deleteEvent(eventId) {
-  if (!db.isId(String(eventId))) return { deletedCount: 0 };
+  if (!db.isId(String(eventId))) return 0;
   const rows = await db.q('delete from war_events where id = $1 returning id', [String(eventId)]);
-  return { deletedCount: rows.length };
+  return rows.length; // rows deleted
 }
 
 async function setMessage(eventId, channelId, messageId) {
   const rows = await db.q('update war_events set channel_id = $2, message_id = $3 where id = $1 returning id', [String(eventId), channelId, messageId]);
-  return res(rows.length);
+  return rows.length; // rows changed
 }
 
 // Compare-and-set the war message location: succeeds only while the event is still open/locked and still points at
@@ -276,7 +275,7 @@ async function claimManualRemind(eventId, now = new Date(), cooldownMs = MANUAL_
 // Gives the claim back (only if it is still ours) when the reminder never went out.
 async function releaseManualRemind(eventId, at) {
   const rows = await db.q('update war_events set manual_remind_at = null where id = $1 and manual_remind_at = $2 returning id', [String(eventId), at]);
-  return res(rows.length);
+  return rows.length; // rows changed
 }
 
 function findFinished(now, doneAfterHours) {
@@ -290,7 +289,7 @@ function markDone(eventId) {
 // The published lineup link (and the admin's note) of an event.
 async function setLineupLink(eventId, url, note = '') {
   const rows = await db.q('update war_events set lineup_url = $2, lineup_note = $3 where id = $1 returning id', [String(eventId), url, note]);
-  return res(rows.length);
+  return rows.length; // rows changed
 }
 
 module.exports = {

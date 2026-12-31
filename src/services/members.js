@@ -22,12 +22,16 @@ function listMembers(guildId, where = 'true', params = []) {
 }
 
 // The row id of (guild, discord id), created when missing. A given displayName replaces the stored one; undefined leaves it.
+// A row that exists with that name already is only read: no row lock and no new row version on every click.
 async function memberId(guildId, discordId, displayName) {
+  const name = displayName === undefined || displayName === null ? null : String(displayName);
+  const hit = await db.one('select id, display_name from discord_members where guild_id = $1 and discord_id = $2', [guildId, discordId]);
+  if (hit && (name === null || hit.display_name === name)) return hit.id;
   const row = await db.one(
     `insert into discord_members (guild_id, discord_id, display_name) values ($1, $2, coalesce($3, ''))
      on conflict (guild_id, discord_id) do update set display_name = coalesce($3, discord_members.display_name)
      returning id`,
-    [guildId, discordId, displayName === undefined || displayName === null ? null : String(displayName)]
+    [guildId, discordId, name]
   );
   return row.id;
 }

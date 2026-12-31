@@ -15,6 +15,9 @@ function invalidateGameNames(guildId) {
   cache.delete(String(guildId));
 }
 
+// The bot left the guild: its cached names go (no bump: nothing is loading for a guild the bot is not in).
+const forgetGameNames = (guildId) => cache.delete(String(guildId));
+
 // console.warn once when the DB connection state differs from the one the previous call saw.
 function noteState(where, state) {
   if (state === lastState) return;
@@ -48,4 +51,4 @@ async function loadGameNames(guild) {
   }
 }
 
-module.exports = { loadGameNames, invalidateGameNames, noteState };
+module.exports = { loadGameNames, invalidateGameNames, forgetGameNames, noteState };

@@ -1,6 +1,6 @@
 // Everything the guild's tables are built from (reportFeed.buildSheet): read once here for the
 // "📊 Báo cáo" HTML file. `infos` = the guild's Discord members (rosterService.memberInfo of a COMPLETE member cache).
-const { isOn } = require('./guildConfigService');
+const { isOn } = require('./features');
 const warService = require('./warService');
 const eventService = require('./eventService');
 const { listRegistrations } = require('./registrationService');
@@ -20,7 +20,7 @@ function rosterDay(roster) {
 async function loadFeedData({ guildId, config, infos }) {
   const linked = await gameRosterService.loadMappings(guildId);
   const matchable = infos.filter((i) => !isStranger(i, config) || linked.has(i.id)); // a "Kẻ lạ mặt" is never auto-matched to a character
-  const found = await gameRosterService.matchGuild(guildId, matchable.map((i) => ({ id: i.id, name: i.name, bot: i.bot, roleIds: i.roleIds })));
+  const found = await gameRosterService.matchGuild(guildId, matchable.map((i) => ({ id: i.id, name: i.name, bot: i.bot, roleIds: i.roleIds })), undefined, linked);
   const [dbMembers, departed] = await Promise.all([linkService.loadMembers(guildId), gameRosterService.departedOf(guildId)]);
 
   // this week's war (between wars the most recent one stays instead of wiping the tab); history = the finished wars of the month

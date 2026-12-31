@@ -3,7 +3,7 @@
 // The bot goes back when it is moved or disconnected, and after a gateway reconnect (a new session drops the voice state).
 const { PermissionFlagsBits, ChannelType } = require('discord.js');
 const guildConfig = require('../services/guildConfigService'); // read at call time (tests replace getConfig)
-const { isOn } = guildConfig;
+const { isOn } = require('../services/features');
 const { logEvent } = require('../eventLog');
 
 const REJOIN_DELAY_MS = 5000;

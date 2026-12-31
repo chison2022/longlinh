@@ -6,7 +6,8 @@ const defaults = require('../../config/defaults');
 const warService = require('../services/warService');
 const eventService = require('../services/eventService');
 const { listRegistrations } = require('../services/registrationService');
-const { getConfig, listScheduledConfigs, isOn } = require('../services/guildConfigService');
+const { getConfig, listScheduledConfigs } = require('../services/guildConfigService');
+const { isOn } = require('../services/features');
 const { discordTs } = require('../utils/time');
 const { defang } = require('../services/mailService');
 const { ensureMembers } = require('../bot/memberCache');
@@ -332,4 +333,7 @@ function stop() {
   postBackoff.clear();
 }
 
-module.exports = { tick, start, stop, eventsStep };
+// The bot left the guild: its post backoff goes.
+const forgetGuild = (guildId) => postBackoff.delete(guildId);
+
+module.exports = { tick, start, stop, eventsStep, forgetGuild };

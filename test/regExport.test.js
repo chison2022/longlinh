@@ -34,7 +34,7 @@ describe('regExport data', () => {
   it('maps joiners: plain class, role label ("any" = empty), note for people without a game name, sign-up order', () => {
     const data = buildExportData({
       war: WAR,
-      joiners: [joiner(), joiner({ id: '2', name: 'discord_only', linked: false, className: 'Thiết Y', rolePref: 'any' }), joiner({ id: '3', name: 'Cũ', className: null, gameClass: 'Huyết Hà', rolePref: 'mid' })],
+      joiners: [joiner(), joiner({ id: '2', name: 'discord_only', linked: false, className: 'Thiết Y', rolePref: 'any' }), joiner({ id: '3', name: 'Cũ', className: null, gameClass: 'Huyết Hà', rolePref: 'cong' })],
       classes: CLASSES,
       layout: LAYOUT,
       needs: ['Tố Vấn', 'Thiết Y'],
@@ -44,7 +44,7 @@ describe('regExport data', () => {
     assert.deepEqual(data.members, [
       { id: '1', name: 'Bánh Ngọt', cls: 'Tố Vấn', role: 'Công', wish: 'cong' },
       { id: '2', name: 'discord_only', cls: 'Thiết Y', role: '', note: NO_GAME_NAME }, // "any": no wish, the board says "Chưa giao"
-      { id: '3', name: 'Cũ', cls: 'Huyết Hà', role: 'Công', wish: 'cong' }, // legacy "mid" reads as Công; no class at registration -> the game class
+      { id: '3', name: 'Cũ', cls: 'Huyết Hà', role: 'Công', wish: 'cong' }, // no class at registration -> the game class
     ]);
     assert.deepEqual(data.linkGroups, []);
     assert.deepEqual(Object.keys(data.classes), ['Thiết Y', 'Tố Vấn', 'Huyết Hà']);
@@ -59,8 +59,8 @@ describe('regExport data', () => {
 
   it('every role key becomes the wish (the default task on the board)', () => {
     const data = buildExportData({ war: WAR, joiners: ['def', 'cong', 'daytru', 'vattu', 'supply', null].map((rolePref, i) => joiner({ id: String(i), rolePref })), classes: CLASSES, layout: LAYOUT });
-    assert.deepEqual(data.members.map((m) => m.wish), ['def', 'cong', 'daytru', 'vattu', 'vattu', undefined]);
-    assert.deepEqual(data.members.map((m) => m.role), ['Def', 'Công', 'Đẩy trụ', 'Vật tư', 'Vật tư', '']);
+    assert.deepEqual(data.members.map((m) => m.wish), ['def', 'cong', 'daytru', 'vattu', undefined, undefined], 'an unknown value is no wish');
+    assert.deepEqual(data.members.map((m) => m.role), ['Def', 'Công', 'Đẩy trụ', 'Vật tư', '', '']);
   });
 
   it('keeps only played classes and gives an unknown class a grey entry', () => {

@@ -353,6 +353,4 @@ module.exports = {
   listPanelConfigs,
   invalidPatch,
   rowToConfig,
-  isOn: features.isOn,
-  featuresOf: features.featuresOf,
 };

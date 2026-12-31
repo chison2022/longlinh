@@ -1,6 +1,7 @@
 // Member roster: who has not registered, and the "danh bạ" rows. Pure shaping (plain member infos, no discord.js
 // objects) plus ONE aggregation for the join counts.
 const { classFromRoles } = require('./registrationService');
+const { stripAccents } = require('../utils/text');
 
 const NO_CLASS = 'Chưa có role phái';
 
@@ -21,7 +22,7 @@ function memberInfo(member) {
 // The people the bot tracks: with the member role when one is configured, else everybody; never bots.
 // Holders of the "Kẻ lạ mặt" role are not guild members yet: the configured stranger role, else a role of that name.
 const STRANGER_NAME = 'ke la mat';
-const plainRole = (s) => String(s || '').normalize('NFD').replace(/\p{M}/gu, '').replace(/đ/gi, 'd').toLowerCase().replace(/\s+/g, ' ').trim();
+const plainRole = (s) => stripAccents(s || '').toLowerCase().replace(/\s+/g, ' ').trim();
 const isStranger = (m, config = {}) => Boolean(config.strangerRoleId && (m.roleIds || []).includes(config.strangerRoleId)) || (m.roleNames || []).some((n) => plainRole(n) === STRANGER_NAME);
 const tracked = (infos, config) => infos.filter((m) => !m.bot && (!config.memberRoleId || m.roleIds.includes(config.memberRoleId)) && !isStranger(m, config));
 

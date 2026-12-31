@@ -311,11 +311,12 @@ async function memberRoleOf(guildId) {
   return (config && config.memberRoleId) || null;
 }
 
-async function matchGuild(guildId, infos, roster) {
+// `mappings`: the caller's loadMappings result when it already read it (one query instead of two); omitted -> read here.
+async function matchGuild(guildId, infos, roster, mappings) {
   const api = module.exports; // looked up at call time so tests can stub latest / loadMappings
   const doc = roster === undefined ? await api.latest(guildId) : roster;
   if (!doc) return null;
-  const mappings = await api.loadMappings(guildId);
+  if (!mappings) mappings = await api.loadMappings(guildId);
   // only holders of the guild member role (config.memberRoleId) are matched by name: a namesake who is not in the guild (or whose
   // role was taken away after a wrong match) is linked only by hand. Infos without roleIds (or no role configured) match as before.
   const known = infos.filter((i) => Array.isArray(i.roleIds));

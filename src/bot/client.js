@@ -5,9 +5,12 @@ const { routeInteraction } = require('./interactions/router');
 const scheduler = require('../jobs/scheduler');
 const { invalidateClassStyles } = require('./classStyle');
 const { syncMemberName } = require('../services/registrationService');
-const { ensureMembers } = require('./memberCache');
+const memberCache = require('./memberCache');
+const { ensureMembers } = memberCache;
+const departNotice = require('./departNotice');
+const offNotice = require('./offNotice');
 const { redrawAll } = require('./refresher');
-const { invalidateGameNames } = require('./gameNames');
+const { invalidateGameNames, forgetGameNames } = require('./gameNames');
 const { onGateMemberAdd, onGateMemberRemove } = require('./gateEvents');
 const leaverRegs = require('./leaverRegs');
 const { logEvent } = require('../eventLog');
@@ -17,6 +20,17 @@ const { logEvent } = require('../eventLog');
 async function warmMembers(guild, options = {}) {
   const { complete, error } = await ensureMembers(guild, { retries: 3, ...options });
   if (!complete) console.warn(`[bot] cannot fetch members of ${guild.id}:`, error && error.message);
+}
+
+// The bot was removed from a guild (or the guild was deleted): the per-guild memory goes with it.
+function forgetGuild(guildId) {
+  if (!guildId) return;
+  memberCache.forgetGuild(guildId);
+  departNotice.forgetGuild(guildId);
+  offNotice.forgetGuild(guildId);
+  scheduler.forgetGuild(guildId);
+  invalidateClassStyles(guildId);
+  forgetGameNames(guildId);
 }
 
 // Guilds one after another: parallel member requests are what trips the gateway rate limit.
@@ -136,6 +150,7 @@ async function startBot(token, { messageContent = true } = {}) {
   client.on(Events.GuildMemberRemove, onGateMemberRemove); // gate: a pending request of someone who left is cancelled
   client.on(Events.GuildMemberRemove, leaverRegs.onMemberLeave); // out of the open / locked war lists
   client.on(Events.GuildCreate, warmMembers);
+  client.on(Events.GuildDelete, (guild) => forgetGuild(guild && guild.id)); // removed from a server: drop what is kept in memory for it
   if (messageContent) client.on(Events.MessageCreate, eventWatch.onMessageCreate); // a manager's post in the watched channel opens an event
   client.on(Events.VoiceStateUpdate, voiceHang.onVoiceStateUpdate); // 🎧 Treo voice: back to the chosen channel when moved / kicked
   client.on(Events.ShardReady, () => voiceHang.syncAll(client).catch(() => {})); // a new gateway session drops the voice state
@@ -190,4 +205,4 @@ async function startBotWithRetry(token, { start = startBot, sleep = (ms) => new 
   }
 }
 
-module.exports = { messageContentEnabled, onMemberUpdate, onUserUpdate, warmMembers, warmAllGuilds, warmAndRedraw, startBot, startBotWithRetry, getClient, isDisallowedIntentsError, isUnrecoverableLoginError, describeLoginError, RETRY_DELAYS_MS };
+module.exports = { messageContentEnabled, forgetGuild, onMemberUpdate, onUserUpdate, warmMembers, warmAllGuilds, warmAndRedraw, startBot, startBotWithRetry, getClient, isDisallowedIntentsError, isUnrecoverableLoginError, describeLoginError, RETRY_DELAYS_MS };

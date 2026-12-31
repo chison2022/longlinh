@@ -1,6 +1,6 @@
 // The game roster and the game name <-> Discord links on an in-memory PostgreSQL (test/pgdb.js): characters keep one row across
 // imports (latest values, left_at for the departed), and one character is linked to one Discord member.
-const { describe, it, before, beforeEach } = require('node:test');
+const { describe, it, before, beforeEach, mock } = require('node:test');
 const assert = require('node:assert/strict');
 const db = require('../src/db');
 const { setupDb, resetDb } = require('./pgdb');
@@ -70,6 +70,20 @@ describe('roster imports', () => {
 describe('game name links', () => {
   beforeEach(() => save([m('An'), m('Bình'), m('Chi'), m('Nguyệt Tiểu L…')], T1));
 
+  it('matchGuild uses the mappings the caller already read (no second query); without them it reads its own', async () => {
+    await gr.setMappings(G, [{ discordId: sid(1), gameName: 'An' }]);
+    const mappings = await gr.loadMappings(G);
+    const spy = mock.method(gr, 'loadMappings');
+    try {
+      const given = await gr.matchGuild(G, [{ id: sid(1), name: 'Ai đó' }], undefined, mappings);
+      assert.equal(spy.mock.callCount(), 0);
+      assert.deepEqual(given.match.matched.map((x) => [x.game.name, x.discordId]), [['An', sid(1)]]);
+      await gr.matchGuild(G, [{ id: sid(1), name: 'Ai đó' }]);
+      assert.equal(spy.mock.callCount(), 1);
+    } finally {
+      spy.mock.restore();
+    }
+  });
   it('setMappings: an admin pair; the newest pair takes the name from whoever had it; one name per person', async () => {
     await gr.setMappings(G, [{ discordId: sid(1), gameName: 'An', displayName: 'A' }]);
     await gr.setMappings(G, [{ discordId: sid(2), gameName: 'an' }]); // same name key: taken from sid(1)

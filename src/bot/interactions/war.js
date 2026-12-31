@@ -216,7 +216,7 @@ async function onMission(interaction, eventId) {
   });
 }
 
-// war:mispick:<eid> - saves the role (a select of an OLD message may still send mid / mobile / supply: saved as its new role)
+// war:mispick:<eid> - saves the role (only one of missions.ROLE_PREFS; anything else is refused)
 async function onMissionPick(interaction, eventId) {
   await interaction.deferUpdate();
   const raw = String((interaction.values || [])[0]);

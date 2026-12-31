@@ -35,18 +35,8 @@ function hslToHex(h, s, l) {
   return `#${hex(r)}${hex(g)}${hex(b)}`;
 }
 
-// '#rrggbb' lightness / saturation brought into a readable range. mode 'dark' (default) = for the dark UI, 'light' = for a white image.
-function shade(hex, mode = 'dark') {
-  const n = parseInt(String(hex).slice(1), 16);
-  const [h, s, l] = rgbToHsl((n >> 16) & 255, (n >> 8) & 255, n & 255);
-  const sat = Math.min(0.9, Math.max(0.55, s));
-  // on paper / white the tone is darkened by a fixed step (not clamped), so a pale tone stays lighter than a strong one of the same hue
-  const light = mode === 'light' ? Math.min(0.56, Math.max(0.3, l - 0.16)) : Math.min(0.64, Math.max(0.52, l));
-  return hslToHex(h, sat, light);
-}
-
-// The hue-distinct colours of an icon, strongest first: [{ hex, hue, share }] (share = part of the coloured pixels). Each is normalised like
-// dominantColor. A hue spreads over neighbouring bins, so a winner suppresses the bins within 24 degrees before the next one is picked.
+// The hue-distinct colours of an icon, strongest first: [{ hex, hue, share }] (share = part of the coloured pixels). Each is brought
+// into a range readable on the dark UI. A hue spreads over neighbouring bins, so a winner suppresses the bins within 24 degrees before the next one is picked.
 function dominantColors(rgba, width, height, max = 3) {
   const sum = new Float64Array(BINS);
   const rs = new Float64Array(BINS);
@@ -108,12 +98,6 @@ function dominantColors(rgba, width, height, max = 3) {
     out.push({ hex: hslToHex(rose, Math.min(0.75, Math.max(0.45, sat * 2.2)), Math.min(0.78, Math.max(0.68, l))), hue: Math.round(rose), share: pastel.w / (all + pastel.w), pastel: true });
   }
   return out;
-}
-
-// The strongest colour of an icon (what dominantColors puts first), or null.
-function dominantColor(rgba, width, height) {
-  const top = dominantColors(rgba, width, height, 1)[0];
-  return top ? top.hex : null;
 }
 
 const hueOf = (hex) => {
@@ -193,4 +177,4 @@ function classPalette(items, surface = '#eee6d2') {
   return out;
 }
 
-module.exports = { classPalette, markTone, contrastOf, dominantColor, dominantColors, assignDistinct, shade, hueOf, hueGap };
+module.exports = { classPalette, markTone, contrastOf, dominantColors, assignDistinct, hueOf, hueGap };

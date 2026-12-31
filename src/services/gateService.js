@@ -6,6 +6,7 @@ const memberStore = require('./members');
 const gameRoster = require('./gameRosterService');
 const { nameKey } = gameRoster;
 const { formatDayTime } = require('../utils/time');
+const { createLimiter } = require('../utils/limiter');
 
 const MAX_WELCOME_MEMBER = 4000;
 const MAX_GUILD_NAME = 60;
@@ -65,7 +66,6 @@ const REQUEST_SQL = `select g.id as "_id", g.guild_id as "guildId", m.discord_id
   g.decided_at as "decidedAt", g.reason, g.admin_channel_id as "adminChannelId", g.admin_message_id as "adminMessageId",
   g.created_at as "createdAt", g.updated_at as "updatedAt"
   from gate_requests g join discord_members m on m.id = g.member_id`;
-const res = (n) => ({ matchedCount: n, modifiedCount: n, acknowledged: true });
 
 // The member's pending request, or null.
 function findPending(guildId, discordId) {
@@ -99,30 +99,13 @@ function recentDecision(guildId, discordId, { now = Date.now(), cooldownMs = COO
 }
 
 // In-memory flood limit: at most REQUESTS_PER_HOUR new requests per member per rolling hour (a restart forgets it, which is fine).
-const recentRequests = new Map(); // "guild:user" -> [timestamps]
-function liveRequests(key, now) {
-  const list = (recentRequests.get(key) || []).filter((t) => t > now - 3600 * 1000);
-  if (list.length) recentRequests.set(key, list);
-  else recentRequests.delete(key);
-  return list;
-}
+const requestLimit = createLimiter({ max: REQUESTS_PER_HOUR, windowMs: 3600 * 1000 }); // "guild:user"
 // -> null when allowed, else the time (ms) the member may try again.
-function requestBlockedUntil(guildId, discordId, now = Date.now()) {
-  const list = liveRequests(`${guildId}:${discordId}`, now);
-  return list.length >= REQUESTS_PER_HOUR ? list[0] + 3600 * 1000 : null;
-}
-function noteRequest(guildId, discordId, now = Date.now()) {
-  const key = `${guildId}:${discordId}`;
-  recentRequests.set(key, [...liveRequests(key, now), now]);
-}
+const requestBlockedUntil = (guildId, discordId, now = Date.now()) => requestLimit.blockedUntil(`${guildId}:${discordId}`, now);
+const noteRequest = (guildId, discordId, now = Date.now()) => requestLimit.hit(`${guildId}:${discordId}`, now);
 // Takes the last count back (a request that never went through: its ID clashed).
-function unnoteRequest(guildId, discordId) {
-  const key = `${guildId}:${discordId}`;
-  const list = recentRequests.get(key) || [];
-  if (list.length > 1) recentRequests.set(key, list.slice(0, -1));
-  else recentRequests.delete(key);
-}
-const resetRequestLimits = () => recentRequests.clear();
+const unnoteRequest = (guildId, discordId) => requestLimit.undo(`${guildId}:${discordId}`);
+const resetRequestLimits = () => requestLimit.clear();
 
 // Saves a pending request; a name picked from the roster points at its character. -> { request, created: true } or, when the member
 // already has one pending, { request: <that one>, created: false } or, when another pending request holds the same game ID,
@@ -208,7 +191,7 @@ function revoke(id, { by = null, reason = '', at = new Date() } = {}) {
 }
 
 async function setCard(id, channelId, messageId) {
-  return res((await db.q('update gate_requests set admin_channel_id = $2, admin_message_id = $3 where id = $1 returning id', [String(id), channelId, messageId])).length);
+  return (await db.q('update gate_requests set admin_channel_id = $2, admin_message_id = $3 where id = $1 returning id', [String(id), channelId, messageId])).length; // rows changed
 }
 
 module.exports = {
