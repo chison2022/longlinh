@@ -8,7 +8,7 @@
 | Máy | Ubuntu 24.04.5 LTS, 2 vCPU, 909 MB RAM + 1 GB swap, 38 GB SSD |
 | IP tĩnh | `13.205.133.179` |
 | Vào server | `ssh -i $HOME\Downloads\tieudao.pem ubuntu@13.205.133.179` |
-| Code | `/opt/longlinh`, branch `feature/game-id`, chạy bằng user `longlinh` |
+| Code | `/opt/longlinh`, branch `feature/game-id` (sắp chuyển sang `main`, xem mục dưới), chạy bằng user `longlinh` |
 | Service | `longlinh.service` (systemd, `Restart=always`, `TZ=Asia/Ho_Chi_Minh`) |
 | Log | `journalctl -u longlinh` và `/var/log/longlinh/` (giữ 14 ngày) |
 | Node | v24.22.3 |
@@ -28,36 +28,113 @@ Nhập danh sách 150 thành viên chạy khoảng 300 query nối tiếp: ở V
 
 ---
 
-## Việc còn phải làm
+## Chuyển sang `main` và database mới trên Lightsail
 
-### 1. Kiểm tra trên Discord (bạn làm)
+`main` dùng schema mới (khoá theo guild, bảng `tk_links`). Bot **không chạy** trên DB Aiven cũ: lúc khởi động nó báo "Cơ sở dữ liệu đang theo schema cũ" rồi dừng. Không có migration. Database mới bắt đầu trống, nên mọi cài đặt (`/setup`, kênh, panel), danh sách game, cặp ghép tên và lịch sử đều phải làm lại.
 
-- Bảng điều khiển hiện số liệu, bấm 📌 vẽ lại được.
-- Bấm thử: 👥 Chưa đăng ký, 🎮 Thành viên game, 📊 Báo cáo (báo cáo nặng nhất).
-- Đăng ký bang chiến bằng một tài khoản thường, xem thẻ cập nhật.
-- Cổng vào: nhập tên game + 🆔 ID game thử bằng một nick phụ.
+**Không làm vào tối thứ 7 từ 17:30 đến 21:00.** Cả quá trình mất khoảng 15 phút, bot tắt khoảng 5 phút.
 
-### 2. Sửa kênh 🎧 Treo voice của Thiên Các
+Chọn một trong hai chỗ đặt database:
 
-Lúc khởi động bot báo:
+| | A. PostgreSQL ngay trên instance (khuyên dùng) | B. Lightsail managed database |
+|---|---|---|
+| Giá | 0 (đã có trong instance $5) | khoảng $15/tháng |
+| Độ trễ | 0 ms (cùng máy) | ~1 ms (cùng region) |
+| RAM | thêm ~100 MB trên máy 909 MB + swap | không tốn RAM của bot |
+| Sao lưu | `pg_dump` mỗi đêm (script cài sẵn) + snapshot instance | AWS tự làm |
+| TLS | không cần (chỉ nghe 127.0.0.1) | bắt buộc, cần file CA |
 
-```
-voice blocked  guild=1563996837457952853  channel=1565005675870822510  "kênh không còn tồn tại"
-```
-
-Kênh voice chọn trước đây đã bị xoá. Vào ⚙️ Nâng cao → 🎧 Treo voice chọn kênh khác, hoặc tắt tính năng ở 🧩 Tính năng.
-
-### 3. Merge `feature/game-id` vào `main`
-
-Server đang chạy branch. Kiểm tra xong thì mở PR, merge, rồi chuyển server sang `main`:
+### Bước 1. Lưu lại DB Aiven cũ (phòng khi cần tra lại)
 
 ```bash
+# trên server
+sudo apt-get install -y postgresql-client
+sudo sh -c 'pg_dump "$(grep ^PG_URL= /opt/longlinh/.env | cut -d= -f2- | tr -d "\r\"")" -Fc -f /root/aiven-cuoi.dump'
+sudo ls -la /root/aiven-cuoi.dump
+```
+
+File này chỉ để tra lại; bot mới không đọc nó. Bước này không bắt buộc. Nếu `pg_dump` báo `server version mismatch` (Aiven chạy bản mới hơn 16), bỏ qua bước này, hoặc tải bản sao lưu từ trang Aiven.
+
+### Bước 2. Tắt bot, chuyển code sang `main`
+
+```bash
+sudo systemctl stop longlinh
 cd /opt/longlinh
 sudo -u longlinh git fetch --all
 sudo -u longlinh git checkout main
 sudo -u longlinh git pull --ff-only
 sudo -u longlinh npm ci --omit=dev
-sudo systemctl restart longlinh
+```
+
+### Bước 3A. PostgreSQL trên instance
+
+```bash
+bash /opt/longlinh/packaging/linux/postgres-setup.sh
+```
+
+Script này làm mấy việc sau:
+
+- cài PostgreSQL 16 và cho nó chỉ nghe `127.0.0.1`;
+- tạo user và database `longlinh` với mật khẩu ngẫu nhiên;
+- ghi `PG_URL=postgres://longlinh:...@127.0.0.1:5432/longlinh` vào `.env`, xoá `PG_CA` (bản `.env` cũ lưu ở `/var/backups/longlinh-env/`, chỉ root đọc được);
+- cài lịch `pg_dump` lúc 03:30 mỗi đêm vào `/var/backups/longlinh`, giữ 14 ngày.
+
+DB nằm cùng máy nên bot không cần CA. Bot chỉ cho phép bỏ TLS khi host là `127.0.0.1`, `localhost` hoặc Unix socket.
+
+Chạy lại script lúc nào cũng được: nó đặt mật khẩu mới, ghi lại `PG_URL`, nhưng giữ nguyên dữ liệu. Nếu bot đang chạy thì sau đó phải `sudo systemctl restart longlinh`, vì mật khẩu cũ không còn dùng được.
+
+Service cũ trên server được tạo trước khi có PostgreSQL. Nên cho nó chờ PostgreSQL lúc khởi động máy:
+
+```bash
+sudo mkdir -p /etc/systemd/system/longlinh.service.d
+printf '[Unit]\nAfter=postgresql.service\nWants=postgresql.service\n' | sudo tee /etc/systemd/system/longlinh.service.d/postgres.conf
+sudo systemctl daemon-reload
+```
+
+### Bước 3B. Lightsail managed database (nếu không chọn 3A)
+
+1. Lightsail → Databases → Create: PostgreSQL 16, cùng region Mumbai, đặt tên database `longlinh`. Bật **Public mode: tắt** (bot cùng region tự vào được).
+2. Lấy CA của AWS và đặt vào `certs/`:
+   ```bash
+   sudo -u longlinh curl -fsSL https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem -o /opt/longlinh/certs/aws-rds-ca.pem
+   ```
+3. Sửa `.env` (`sudo -u longlinh nano /opt/longlinh/.env`):
+   ```
+   PG_URL=postgres://<user>:<mật khẩu>@<endpoint>:5432/longlinh
+   PG_CA=certs/aws-rds-ca.pem
+   ```
+
+### Bước 4. Bật bot và kiểm tra
+
+```bash
+sudo systemctl start longlinh
+journalctl -u longlinh -f
+```
+
+Nếu DB chưa sẵn sàng khi bot lên, bot tự thử nối lại sau 15 giây, 30 giây, 1 phút..., nên không cần khởi động lại. Lần chạy đầu log phải có đủ ba dòng: `PostgreSQL connected`, `Database tables created (empty database)` và `Bot logged in as ...`. Thấy chúng rồi thì `Ctrl+C` và kiểm tra tiếp:
+
+```bash
+curl -s localhost:3000/health    # {"ok":true,"db":true,"bot":true}
+```
+
+### Bước 5. Làm lại cài đặt trên Discord
+
+- `/setup` cho từng server: kênh admin, panel, kênh bang chiến, sự kiện, cổng vào, hòm thư, treo voice. Kênh 🎧 Treo voice của Thiên Các cũ đã bị xoá, nên chọn kênh mới.
+- Nhập lại danh sách thành viên game từ file `.json` mới nhất (skill `dong-bo-video`, hoặc `npm run roster:import`).
+- Ghép lại tên game ↔ Discord ở 🎮 Thành viên game nếu bot không tự khớp được.
+
+### Quay lại DB cũ nếu có sự cố
+
+Code `main` không chạy được trên DB Aiven. Muốn quay lại thì chạy cả code cũ lẫn `.env` cũ. Lệnh dưới lấy bản `.env` mới nhất trong `/var/backups/longlinh-env/` mà còn trỏ ra ngoài (tức là bản Aiven) do bước 3A để lại. Nếu đã làm 3B thì tự sửa `PG_URL` / `PG_CA` về giá trị Aiven.
+
+```bash
+sudo systemctl stop longlinh
+cd /opt/longlinh
+sudo -u longlinh git checkout feature/game-id
+sudo -u longlinh npm ci --omit=dev
+OLD_ENV="$(sudo sh -c "grep -L '@127.0.0.1:5432/' /var/backups/longlinh-env/env-* | tail -1")"
+echo "Bản Aiven: $OLD_ENV"
+if [ -n "$OLD_ENV" ]; then sudo cp -p "$OLD_ENV" /opt/longlinh/.env && sudo systemctl start longlinh; else echo "Không có bản .env Aiven: bot KHÔNG được bật. Sửa PG_URL / PG_CA tay rồi mới start."; fi
 ```
 
 ---
@@ -104,26 +181,40 @@ curl -fsSL https://raw.githubusercontent.com/chison2022/longlinh/main/packaging/
 bash /tmp/server-setup.sh main
 ```
 
-Rồi chép tay đúng hai file bí mật (`config/mailbox-public.pem` đã nằm trong git, không cần chép):
+Rồi chép tay `.env`, file bí mật duy nhất (`config/mailbox-public.pem` đã nằm trong git, không cần chép):
 
 ```powershell
 # PowerShell, máy Windows
 cd D:\claude\LongLinh
 $KEY = "$HOME\Downloads\tieudao.pem"
 scp -i $KEY .env ubuntu@<IP>:/tmp/env.new
-scp -i $KEY certs\aiven-ca.pem ubuntu@<IP>:/tmp/ca.new
 ```
 
 ```bash
 # trên server
 sudo install -o longlinh -g longlinh -m 600 /tmp/env.new /opt/longlinh/.env
-sudo install -d -o longlinh -g longlinh -m 750 /opt/longlinh/certs
-sudo install -o longlinh -g longlinh -m 600 /tmp/ca.new /opt/longlinh/certs/aiven-ca.pem
-rm -f /tmp/env.new /tmp/ca.new
+rm -f /tmp/env.new
+bash /opt/longlinh/packaging/linux/postgres-setup.sh   # PostgreSQL trên máy, ghi PG_URL vào .env
+```
+
+Muốn mang dữ liệu từ server cũ sang thì nạp bản sao lưu **trước** khi bật bot. Thư mục sao lưu chỉ user `postgres` đọc được:
+
+```bash
+# trên server CŨ: lấy bản mới nhất ra chỗ scp đọc được
+sudo sh -c 'cp "$(ls -t /var/backups/longlinh/*.dump | head -1)" /tmp/longlinh.dump && chgrp ubuntu /tmp/longlinh.dump && chmod 640 /tmp/longlinh.dump'
+# máy Windows: scp từ server cũ về rồi lên server mới, vào /tmp/longlinh.dump
+# trên server MỚI
+sudo -u postgres pg_restore --clean --if-exists --no-owner --role=longlinh -d longlinh /tmp/longlinh.dump
+rm -f /tmp/longlinh.dump   # xoá luôn bản ở /tmp của server cũ
+```
+
+Rồi bật bot:
+
+```bash
 sudo systemctl start longlinh
 ```
 
-`PG_CA=certs/aiven-ca.pem` trong `.env` là đường dẫn tương đối, đúng được là nhờ `WorkingDirectory=/opt/longlinh` — đừng đổi thành đường dẫn tuyệt đối.
+DB ở ngoài máy (Aiven, Lightsail managed database) thì cần thêm file CA trong `certs/` và `PG_CA=certs/<tên file>.pem` trong `.env`. Đây là đường dẫn tương đối, đúng được là nhờ `WorkingDirectory=/opt/longlinh`, nên đừng đổi thành đường dẫn tuyệt đối.
 
 ---
 
@@ -136,7 +227,8 @@ journalctl -u longlinh -n 50 --no-pager
 ```
 
 - `DISCORD_TOKEN` sai hoặc thiếu → kiểm tra `.env`.
-- Không nối được database → xem IP filter của Aiven (thêm `13.205.133.179/32` nếu đang bật), và `PG_CA` có trỏ đúng file không.
+- Không nối được database → PostgreSQL trên máy: `systemctl status postgresql`, và `PG_URL` trong `.env` có trỏ `127.0.0.1` không. DB ở ngoài: `PG_CA` có trỏ đúng file không (Aiven: xem IP filter, thêm `13.205.133.179/32` nếu đang bật).
+- `Cơ sở dữ liệu đang theo schema cũ` → `PG_URL` vẫn trỏ DB Aiven cũ. Làm theo mục "Chuyển sang `main` và database mới".
 - `Cannot find module` → thiếu bước `npm ci --omit=dev`.
 
 **Bot trả lời trùng, hai lần một câu**: còn một bot nữa đang chạy ở máy khác (máy Windows, hoặc cái laptop deploy hồi 11/10). Tắt nó.

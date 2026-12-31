@@ -68,9 +68,16 @@ describe('selftest', () => {
     assert.equal(lines.at(-1), 'SELFTEST PASS');
   });
 
+  it('a server on this machine passes without PG_CA', async () => {
+    const { ok, lines } = await runSelftest(deps({ env: { PG_URL: 'postgres://u:p@127.0.0.1:5432/longlinh' } }));
+    assert.equal(ok, true, lines.join('\n'));
+    assert.ok(lines.some((l) => /^PASS config: PG_URL set, server on this machine, no TLS/.test(l)));
+  });
+
   it('fails when PG_URL / PG_CA is missing, the DB ping fails, or rendering fails', async () => {
     assert.equal((await runSelftest(deps({ env: {} }))).ok, false);
     assert.equal((await runSelftest(deps({ env: { PG_URL: 'x' } }))).ok, false);
+    assert.equal((await runSelftest(deps({ env: { PG_URL: 'postgres://u:p@db.example.com/x' } }))).ok, false, 'a remote server needs PG_CA');
     const disconnected = [];
     const r = await runSelftest(deps({ pingDb: async () => { throw new Error('boom'); }, disconnect: async () => disconnected.push(1) }));
     assert.equal(r.ok, false);
