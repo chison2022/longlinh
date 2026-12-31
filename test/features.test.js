@@ -411,13 +411,13 @@ describe('/setup 🧩 Tính năng sub-view', () => {
     const x = adminIx('setup:features', { values: ['tuyenKhien', 'gate', 'mailbox', 'offNotice', 'departNotice'] });
     await realSetupHandle(x.i, ['setup', 'features']);
     const note = lastView(x.log).content;
-    assert.match(note, /🚪 Cổng vào cần kênh welcome và role Thành viên: vào ⚙️ Nâng cao/);
+    assert.match(note, /🚪 Cổng vào cần kênh cổng vào và role Thành viên: vào ⚙️ Nâng cao/);
     assert.match(note, /📮 Hòm thư/);
     assert.match(note, /📌 Đăng tất cả/);
     // saving again without a change: no setup reminders
     const again = adminIx('setup:features', { values: ['tuyenKhien', 'gate', 'mailbox', 'offNotice', 'departNotice'] });
     await realSetupHandle(again.i, ['setup', 'features']);
-    assert.doesNotMatch(lastView(again.log).content, /Cổng vào cần kênh welcome/);
+    assert.doesNotMatch(lastView(again.log).content, /Cổng vào cần kênh cổng vào/);
   });
   it('managers only: another member writes nothing', async () => {
     store.set(G, cfg());
@@ -545,7 +545,7 @@ describe('📌 Đăng tất cả', () => {
     assert.equal(r.events.channelId, 'c-admin');
     for (const k of ['dashboard', 'gn', 'mailbox', 'events']) assert.deepEqual([k, r[k].status, r[k].action], [k, 'ok', 'posted']);
     assert.equal(r.gate.status, 'skip');
-    assert.match(r.gate.reason, /chưa chọn kênh welcome — vào ⚙️ Nâng cao → 🚪 Cổng vào/);
+    assert.match(r.gate.reason, /chưa chọn kênh cổng vào — vào ⚙️ Nâng cao → 🚪 Cổng vào/);
     const stored = store.get(G);
     assert.equal(stored.gnPanelChannelId, 'c-announce');
     assert.equal(stored.mailPanelChannelId, 'c-announce');
@@ -574,7 +574,7 @@ describe('📌 Đăng tất cả', () => {
     assert.deepEqual([withLegacy.gate.status, withLegacy.gate.channelId], ['ok', 'c-gate'], 'the unused legacy fields are ignored');
     const noChannel = byKey(await run(world(), base({ memberRoleId: 'r-member' })));
     assert.equal(noChannel.gate.status, 'skip');
-    assert.match(noChannel.gate.reason, /chưa chọn kênh welcome/);
+    assert.match(noChannel.gate.reason, /chưa chọn kênh cổng vào/);
     const noRole = byKey(await run(world(), base({ gateChannelId: 'c-gate' })));
     assert.equal(noRole.gate.status, 'skip');
     assert.match(noRole.gate.reason, /chưa chọn role thành viên/);
@@ -610,7 +610,7 @@ describe('📌 Đăng tất cả', () => {
     assert.equal(first[0], '**📌 Đăng tất cả**');
     assert.ok(first.includes('✅ 🏯 Bảng điều khiển: đã đăng ở <#c-admin>'));
     assert.ok(first.includes('✅ 🎮 Bảng liên kết tên: đã đăng ở <#c-announce>'));
-    assert.ok(first.some((l) => l.startsWith('⏭ 🚪 Cổng vào: chưa chọn kênh welcome — vào ⚙️ Nâng cao → 🚪 Cổng vào')));
+    assert.ok(first.some((l) => l.startsWith('⏭ 🚪 Cổng vào: chưa chọn kênh cổng vào — vào ⚙️ Nâng cao → 🚪 Cổng vào')));
     const second = summaryLines(await postAllPanels(w.client, store.get(G), w.guild));
     assert.ok(second.includes('✅ 🏯 Bảng điều khiển: đã cập nhật ở <#c-admin>'));
   });
@@ -704,7 +704,7 @@ describe('features metadata', () => {
     assert.equal(FEATURES.length, 7);
     assert.deepEqual(FEATURES.map((f) => f.key), FEATURE_KEYS);
     for (const f of FEATURES) assert.ok(f.emoji && f.label && f.desc && f.desc.length <= 100, f.key);
-    assert.match(FEATURES.find((f) => f.key === 'gate').setup, /🚪 Cổng vào cần kênh welcome và role Thành viên: vào ⚙️ Nâng cao/);
+    assert.match(FEATURES.find((f) => f.key === 'gate').setup, /🚪 Cổng vào cần kênh cổng vào và role Thành viên: vào ⚙️ Nâng cao/);
     assert.equal(new Set(FEATURES.map((f) => f.emoji)).size, FEATURES.length, 'no two features share an emoji');
   });
 });

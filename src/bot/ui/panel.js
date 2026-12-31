@@ -83,28 +83,40 @@ const CHANNEL_PERMISSIONS = [
   ['AttachFiles', 'Đính kèm tệp'],
 ];
 
-// Names of the CHANNEL_PERMISSIONS the bot lacks in `channel`; null when the channel is unknown.
-function missingPermissions(guild, channel) {
+// What the bot needs in a channel where it only posts cards (no files): the gate requests, the mailbox inbox.
+const CARD_PERMISSIONS = CHANNEL_PERMISSIONS.filter(([flag]) => flag !== 'AttachFiles');
+
+// What the bot needs in the voice channel it sits in.
+const VOICE_PERMISSIONS = [
+  ['ViewChannel', 'Xem kênh'],
+  ['Connect', 'Kết nối'],
+];
+
+// Names of the permissions (`wanted`, default CHANNEL_PERMISSIONS) the bot lacks in `channel`; null when the channel is unknown.
+function missingPermissions(guild, channel, wanted = CHANNEL_PERMISSIONS) {
   if (!channel || !guild || !guild.members || !guild.members.me || typeof channel.permissionsFor !== 'function') return null;
   const perms = channel.permissionsFor(guild.members.me);
   if (!perms) return null;
-  return CHANNEL_PERMISSIONS.filter(([flag]) => !perms.has(PermissionFlagsBits[flag])).map(([, name]) => name);
+  return wanted.filter(([flag]) => !perms.has(PermissionFlagsBits[flag])).map(([, name]) => name);
 }
 
-function channelLine(label, id, guild) {
+function channelLine(label, id, guild, wanted = CHANNEL_PERMISSIONS) {
   if (!id) return `⚠️ ${label}: _chưa chọn_`;
   const channel = guild && guild.channels && guild.channels.cache ? guild.channels.cache.get(id) : null;
   if (guild && !channel) return `⚠️ ${label}: <#${id}>. Bot không thấy kênh này.`;
-  const missing = missingPermissions(guild, channel);
+  const missing = missingPermissions(guild, channel, wanted);
   if (missing && missing.length) return `⚠️ ${label}: <#${id}>. Bot thiếu quyền: ${missing.join(', ')}`;
   return `✅ ${label}: <#${id}>`;
 }
 
-// Ephemeral /setup view; selects show current values. `ctx` = { guild?, memberCount?, moveEvent? }:
+// Ephemeral /setup view; selects show current values. `ctx` = { guild?, memberCount?, moveEvent?, classRoles?, schedule? }:
 //  - guild: the bot's permissions in the announce / admin channel are checked (when given),
 //  - memberCount: members with the member role (only when the member cache is known to be complete),
 //  - botRoleIds: the chosen manager roles that belong to a bot / integration (nobody can hold them like a normal role),
-//  - moveEvent: an open/locked event whose message sits in another channel -> a "Chuyển bài" button.
+//  - moveEvent: an open/locked event whose message sits in another channel -> a "Chuyển bài" button,
+//  - classRoles: { total, missing: [class names] } = which classes have no Discord role of the same name (the class is read from it;
+//    without one the member picks the class once, and the 🚪 gate cannot hand out a class role),
+//  - schedule: { war, open, ping } = formatSettings strings without the +tag token (open '' = the war is not created by itself).
 // The second /setup screen (ctx.view === 'gn'): where the member panel "🎮 Liên kết tên trong game" goes.
 function buildGnSetupView(config, note, ctx = {}) {
   const chan = new ChannelSelectMenuBuilder()
@@ -141,7 +153,7 @@ function buildMailSetupView(config, note, ctx = {}) {
     '**📮 Hòm thư góp ý**',
     'Thành viên gửi góp ý (có thể ẩn danh) từ bảng này. Thư hiện ở kênh nhận thư để quản lý xem và trả lời.',
     config.mailChannelId ? channelLine('Kênh bảng', config.mailChannelId, ctx.guild) : '⚠️ Kênh bảng: _chưa chọn_',
-    inboxId ? channelLine(`Kênh nhận thư${config.mailInboxChannelId ? '' : ' (= kênh admin)'}`, inboxId, ctx.guild) : '⚠️ Kênh nhận thư: _chưa chọn_ (và chưa có kênh admin)',
+    inboxId ? channelLine(`Kênh nhận thư${config.mailInboxChannelId ? '' : ' (= kênh admin)'}`, inboxId, ctx.guild, CARD_PERMISSIONS) : '⚠️ Kênh nhận thư: _chưa chọn_ (và chưa có kênh admin)',
     ctx.mailReady ? `🔑 Thư ẩn danh: sẵn sàng${ctx.mailFingerprint ? ` · dấu vân tay khoá: \`${ctx.mailFingerprint}\` (so với lúc chạy mail:keygen)` : ''}` : '⚠️ Thư ẩn danh: chưa bật (chưa có config/mailbox-public.pem, chủ bot chạy `npm run mail:keygen`). Gửi kèm tên vẫn dùng được.',
     config.mailPanelMessageId ? '✅ Bảng đã đăng. Bấm nút bên dưới để làm mới (hoặc đăng lại nếu bị xoá).' : 'Chưa đăng bảng.',
   ];
@@ -213,7 +225,7 @@ function buildGateSetupView(config, note, ctx = {}) {
     config.gateAutoApprove !== false ? '🤖 Tự duyệt: **BẬT** (tên có trong danh sách game vào ngay)' : '✋ Tự duyệt: **TẮT** (mọi yêu cầu chờ quản lý duyệt)',
     isOn(config, 'gate') ? '🟢 Cổng đang **BẬT**' : '⚪ Cổng đang **TẮT** (bảng vẫn dùng được khi đã đăng, nhưng nút báo cổng đang tắt; bật lại ở 🧩 Tính năng)',
     config.gateChannelId ? channelLine('Kênh cổng vào', config.gateChannelId, ctx.guild) : '⚠️ Kênh cổng vào: _chưa chọn_',
-    adminId ? `✅ Kênh nhận yêu cầu: <#${adminId}>${config.gateAdminChannelId ? '' : ' (= kênh admin)'}` : '⚠️ Kênh nhận yêu cầu: _chưa chọn_ (và chưa có kênh admin)',
+    adminId ? channelLine(`Kênh nhận yêu cầu${config.gateAdminChannelId ? '' : ' (= kênh admin)'}`, adminId, ctx.guild, CARD_PERMISSIONS) : '⚠️ Kênh nhận yêu cầu: _chưa chọn_ (và chưa có kênh admin)',
     `✏️ Lời chào: thành viên ${config.gateWelcomeMember ? 'tuỳ chỉnh' : 'mặc định'}${config.gateGuildName ? `, tên bang "${truncate(config.gateGuildName, 40)}"` : ''}`,
     config.gatePanelMessageId ? '✅ Bảng đã đăng. Bấm nút bên dưới để làm mới (hoặc đăng lại nếu bị xoá).' : 'Chưa đăng bảng.',
     '',
@@ -269,10 +281,11 @@ function buildAdvancedSetupView(config, note) {
   if (isOn(config, 'events')) row.addComponents(button('setup:evview', '🎉 Sự kiện'));
   if (isOn(config, 'gate')) row.addComponents(button('setup:gateview', '🚪 Cổng vào'));
   if (isOn(config, 'voiceHang')) row.addComponents(button('setup:voiceview', '🎧 Treo voice'));
+  const off = [['mailbox', '📮'], ['events', '🎉'], ['gate', '🚪'], ['voiceHang', '🎧']].filter(([key]) => !isOn(config, key)).map(([, emoji]) => emoji);
   const lines = [
     '**⚙️ Nâng cao**',
     'Chỉ cần khi muốn kênh riêng cho từng bảng. 📌 Đăng tất cả đã dùng kênh mặc định (kênh thông báo / kênh admin).',
-    'Muốn thêm 📮 / 🎉 / 🚪 / 🎧 ở đây: bật ở 🧩 Tính năng trước.',
+    ...(off.length ? [`Muốn thêm ${off.join(' / ')} ở đây: bật ở 🧩 Tính năng trước.`] : []),
   ];
   if (note) lines.push('', note);
   return { content: truncate(lines.join('\n'), 2000), allowedMentions: { parse: [] }, components: [row, new ActionRowBuilder().addComponents(button('setup:main', '↩ Quay lại'))] };
@@ -288,7 +301,7 @@ function buildVoiceSetupView(config, note, ctx = {}) {
   const lines = [
     '**🎧 Treo voice**',
     'Bot vào ngồi sẵn trong kênh voice đã chọn (tắt mic, tắt loa) và tự vào lại khi bị kéo ra hay mất kết nối. Bot cần quyền Xem kênh + Kết nối ở kênh đó.',
-    config.hangChannelId ? channelLine('Kênh', config.hangChannelId, ctx.guild) : '⚠️ Kênh: _chưa chọn_',
+    config.hangChannelId ? channelLine('Kênh', config.hangChannelId, ctx.guild, VOICE_PERMISSIONS) : '⚠️ Kênh: _chưa chọn_',
   ];
   if (ctx.voiceStatus) lines.push(ctx.voiceStatus);
   if (note) lines.push('', note);
@@ -350,6 +363,23 @@ function buildSetupView(config, note, ctx = {}) {
         : `✅ Role thành viên: <@&${config.memberRoleId}>${memberCount}`
       : '⚠️ Role thành viên: _chưa chọn_ (không đếm / nhắc được người chưa đăng ký)',
   ];
+  if (ctx.classRoles) {
+    const { total, missing } = ctx.classRoles;
+    const MAX_NAMES = 8;
+    const names = missing.slice(0, MAX_NAMES).join(', ') + (missing.length > MAX_NAMES ? ` và ${missing.length - MAX_NAMES} phái khác` : '');
+    lines.push(missing.length
+      ? `${isOn(config, 'gate') ? '⚠️' : 'ℹ️'} Role phái: ${total - missing.length}/${total} phái có role trùng tên (chưa có: ${names}). Không có role thì thành viên tự chọn phái lúc đăng ký${isOn(config, 'gate') ? ', và 🚪 Cổng vào không cấp được role phái' : ''}. Danh sách phái sửa ở bảng điều khiển → ⚙️ Cài đặt`
+      : `✅ Role phái: đủ ${total}/${total} phái có role trùng tên`);
+  }
+  if (ctx.schedule) {
+    const { war, open, ping } = ctx.schedule;
+    lines.push(open
+      ? `${config.announceChannelId ? '✅' : '⚠️'} Bang chiến: ${war}, tự mở đăng ký ${open}${ping ? ' (tag role thành viên)' : ''}${config.announceChannelId ? '' : ' (cần kênh thông báo)'}`
+      : `⚠️ Bang chiến: ${war}, tự mở đăng ký **TẮT**: bot không tự tạo bang chiến. Bật ở bảng điều khiển → ⚙️ Cài đặt, ô "Tự mở đăng ký" (vd: T2 12:00), hoặc mỗi tuần bấm ⚔️ Tạo bang chiến`);
+  }
+  if (!config.panelMessageId || !config.panelChannelId) lines.push('⚠️ Bảng điều khiển: chưa đăng (chọn 2 kênh rồi bấm 📌 Đăng tất cả)');
+  else if (config.adminChannelId && config.panelChannelId !== config.adminChannelId) lines.push(`⚠️ Bảng điều khiển: đang ở <#${config.panelChannelId}>, khác kênh admin. Bấm 📌 Đăng tất cả để chuyển sang`);
+  else lines.push(`✅ Bảng điều khiển: đã đăng ở <#${config.panelChannelId}>`);
   lines.push(`Tính năng đang bật: ${enabledLine(config)}`);
   if (ctx.moveEvent) lines.push('', `📌 Bài **${ctx.moveEvent.title}** đang ở <#${ctx.moveEvent.channelId}>, khác kênh thông báo hiện tại.`);
   if (note) lines.push('', note);
