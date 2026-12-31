@@ -109,7 +109,7 @@ function classRoleEntries(guild, config) {
   return out;
 }
 
-const OWNER_REMINDER = 'Ẩn các kênh khác với @everyone (chỉ kênh welcome cho xem); role thành viên xem các kênh còn lại.';
+const OWNER_REMINDER = 'Ẩn các kênh khác với @everyone (chỉ kênh cổng vào cho xem); role thành viên xem các kênh còn lại.';
 
 // Lines for the /setup 🚪 view: [{ ok: bool, text }] (ok=false is a warning).
 function gateHealth(config, guild) {

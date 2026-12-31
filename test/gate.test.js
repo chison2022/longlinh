@@ -376,7 +376,7 @@ describe('the /setup 🚪 Cổng vào sub-view and its health checks', () => {
     const guestRow = rows[3].components[0];
     assert.deepEqual([guestRow.min_values, guestRow.max_values, guestRow.placeholder], [0, 1, 'Role khách (người bấm 🤝 Vào làm khách tự nhận). Để trống = không có nút']);
     assert.match(v.content, /🟢 Cổng đang \*\*BẬT\*\*/);
-    assert.match(v.content, /Ẩn các kênh khác với @everyone \(chỉ kênh welcome cho xem\); role thành viên xem các kênh còn lại\./);
+    assert.match(v.content, /Ẩn các kênh khác với @everyone \(chỉ kênh cổng vào cho xem\); role thành viên xem các kênh còn lại\./);
     assert.ok(!/Chờ duyệt/.test(v.content), 'no pending text');
     assert.match(v.content, /🤝 Vào làm khách: \*\*TẮT\*\*/);
     const legacy = buildSetupView({ ...config, pendingRoleId: 'r-pending', gateWelcomeGuest: 'x' }, null, { view: 'gate', guild, health: gateHealth(config, guild) });
@@ -393,8 +393,8 @@ describe('the /setup 🚪 Cổng vào sub-view and its health checks', () => {
   });
   it('the admin-channel select falls back to the admin channel and says so', () => {
     const v = buildSetupView(config, null, { view: 'gate', guild: guildFor({}) });
-    assert.match(v.content, /Kênh nhận yêu cầu: <#c-admin> \(= kênh admin\)/);
-    assert.match(buildSetupView({ ...config, gateAdminChannelId: 'c-war' }, null, { view: 'gate', guild: guildFor({}) }).content, /Kênh nhận yêu cầu: <#c-war>(?! \()/);
+    assert.match(v.content, /Kênh nhận yêu cầu \(= kênh admin\): <#c-admin>/);
+    assert.match(buildSetupView({ ...config, gateAdminChannelId: 'c-war' }, null, { view: 'gate', guild: guildFor({}) }).content, /^✅ Kênh nhận yêu cầu: <#c-war>$/m);
   });
   it('healthy setup: no warning except the reminder', () => {
     const health = gateHealth(config, guildFor({}));

@@ -1,4 +1,4 @@
-const { getOrCreateConfig, updateConfig } = require('../../services/guildConfigService');
+const { getOrCreateConfig, updateConfig, formatSettings } = require('../../services/guildConfigService');
 const { FEATURES, FEATURE_KEYS, featuresOf, isOn } = require('../../services/features');
 const warService = require('../../services/warService');
 const { isAdmin } = require('../permissions');
@@ -12,7 +12,8 @@ const { postOrUpdateEventPanel } = require('../eventPanel');
 const { eventAdminChannelOf } = require('../../services/eventService');
 const { mailboxReady, loadPublicKey, keyFingerprint } = require('../../services/mailService');
 const { postOrUpdateGatePanel } = require('../gatePanel');
-const { gateHealth, roleProblem, PROBLEM_TEXT } = require('../gateRoles');
+const { gateHealth, roleProblem, findClassRole, PROBLEM_TEXT } = require('../gateRoles');
+const { plainClass } = require('../../services/lineupStyle');
 const { buildWelcomeModal, readWelcomeModal } = require('../ui/gateSetup');
 const { inboxOf } = require('./mailbox');
 const { NO_PERMISSION, eph } = require('./common');
@@ -48,7 +49,11 @@ async function setupView(interaction, config, note, view = null) {
   } catch (err) {
     console.error('[setup] current event:', err.message);
   }
-  return buildSetupView(config, note, { guild, memberCount, moveEvent, botRoleIds });
+  const classes = config.classes || [];
+  const classRoles = roles ? { total: classes.length, missing: classes.filter((c) => !findClassRole(guild, c)).map((c) => plainClass(c) || c) } : null;
+  const { war, open } = formatSettings(config);
+  const schedule = { war, open: open.replace(/\s*\+tag$/, ''), ping: Boolean(open && config.schedule.openPing) };
+  return buildSetupView(config, note, { guild, memberCount, moveEvent, botRoleIds, classRoles, schedule });
 }
 
 // setup:announce | setup:admin | setup:roles | setup:member | setup:postall (📌 Đăng tất cả) | setup:featview | setup:features (the 🧩 Tính năng select) | setup:advview (⚙️ Nâng cao) | setup:post | setup:gnview | setup:main | setup:gnchan | setup:gnpost

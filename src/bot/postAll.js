@@ -31,7 +31,7 @@ async function run(key, channelId, reason, post) {
 
 // null when the gate panel can be posted, else the skip line (without the label): needs the gate channel and a member role the bot can hand out.
 function gateSkipReason(config, guild) {
-  if (!config.gateChannelId) return `chưa chọn kênh welcome — ${GATE_SETUP_HINT}`;
+  if (!config.gateChannelId) return `chưa chọn kênh cổng vào — ${GATE_SETUP_HINT}`;
   if (!config.memberRoleId) return 'chưa chọn role thành viên (ở màn /setup chính)';
   const bad = checkRoles(guild, [{ kind: 'member', id: config.memberRoleId }]);
   if (bad.length) return `role thành viên chưa hợp lệ (${PROBLEM_TEXT[bad[0].problem]}) — kiểm tra quyền và thứ tự role của bot`;
@@ -66,7 +66,7 @@ function summaryLines(results) {
   for (const r of results) {
     if (r.status === 'ok') lines.push(`✅ ${r.label}: ${r.action === 'edited' ? 'đã cập nhật' : 'đã đăng'} ở <#${r.channelId}>`);
     else if (r.status === 'skip') lines.push(`⏭ ${r.label}: ${r.reason}`);
-    else lines.push(`❌ ${r.label}: ${r.reason} <#${r.channelId}> — kiểm tra quyền của bot (Xem kênh, Gửi tin nhắn)`);
+    else lines.push(`❌ ${r.label}: ${r.reason} <#${r.channelId}> — kiểm tra quyền của bot (Xem kênh, Gửi tin nhắn, Nhúng liên kết)`);
   }
   return lines;
 }
