@@ -13,6 +13,7 @@ const { defang } = require('../services/mailService');
 const { ensureMembers } = require('../bot/memberCache');
 const { scheduleRefresh, scheduleEventRefresh, schedulePanelRefresh, postWarMessage, hasPendingSave, retryPendingSaves } = require('../bot/refresher');
 const openPing = require('../bot/openPing');
+const { GONE_CODES } = require('../bot/persistentPanel');
 const departNotice = require('../bot/departNotice');
 const offNotice = require('../bot/offNotice');
 const { buildMinNotice } = require('../bot/ui/eventCard');
@@ -42,8 +43,41 @@ async function finishEvents(client, now) {
   await each('done', events, async (e) => {
     if (await warService.markDone(e._id)) {
       logEvent('sched', 'done', { eid: String(e._id), guild: e.guildId });
+      // the card goes to war_messages before the refresh, which then only drops the war from the status line and the dashboard
+      await warService.retireDoneCards(e._id).catch((err) => console.error(`[scheduler] retire card of ${e._id}:`, err.message)); // cleanup retries
       scheduleRefresh(client, e._id, 0);
     }
+  });
+}
+
+// Deletes the bot messages of done wars (war_messages, the cards included) so nobody reads old counts or who did not register. A few
+// per tick (the last step: Discord deletes queue behind rate limits); a gone message or channel counts as deleted, any other failure
+// waits CLEANUP_RETRY_MS before the next try and the others go first. A message that failed again once its war started more than
+// CLEANUP_GIVE_UP_MS ago is dropped (logged given_up): a missing permission would otherwise retry it every hour for good.
+const CLEANUP_PER_TICK = 5;
+const CLEANUP_RETRY_MS = 60 * 60 * 1000;
+const CLEANUP_GIVE_UP_MS = 7 * 24 * 60 * 60 * 1000;
+async function cleanupWarMessages(client, now) {
+  for (const id of await warService.retireDoneCards()) scheduleRefresh(client, id, 0); // done wars whose card is still stored (an older DB, a failed retire)
+  const rows = await warService.listCleanup(CLEANUP_PER_TICK, new Date(now.getTime() - CLEANUP_RETRY_MS));
+  await each('cleanup', rows, async (m) => {
+    try {
+      const channel = await client.channels.fetch(m.channelId);
+      await channel.messages.delete(m.messageId);
+    } catch (err) {
+      if (!GONE_CODES.has(err.code)) {
+        if (m.attemptAt && now - new Date(m.startAt) > CLEANUP_GIVE_UP_MS) {
+          await warService.forgetMessage(m.messageId);
+          logEvent('sched', 'cleanup', { result: 'given_up', eid: m.warId, guild: m.guildId, msg: m.messageId, err, lvl: 'warn' });
+          return;
+        }
+        await warService.markCleanupFailed(m.messageId, now);
+        logEvent('sched', 'cleanup', { result: 'failed', eid: m.warId, guild: m.guildId, msg: m.messageId, err, lvl: 'warn' });
+        return;
+      }
+    }
+    await warService.forgetMessage(m.messageId);
+    logEvent('sched', 'cleanup', { result: 'deleted', eid: m.warId, guild: m.guildId });
   });
 }
 
@@ -109,7 +143,8 @@ async function sendReminder(client, event) {
   const roleId = config && config.memberRoleId;
   const ids = roleId ? await missingMemberIds(client, event, roleId) : null;
   if (ids === null) {
-    await channel.send({ content: header, allowedMentions: { parse: [] } });
+    const msg = await channel.send({ content: header, allowedMentions: { parse: [] } });
+    await warService.trackMessage(event, channel.id, msg.id);
     // no mentions: the member role is not set, or the member list could not be fetched
     logEvent('sched', 'remind', { eid: String(event._id), guild: event.guildId, fallback: true, reason: roleId ? 'members_unavailable' : 'no_member_role', err: (roleId && fallbackErr) || undefined, lvl: 'warn' }); // without a role missingMemberIds never ran: fallbackErr would be stale
     return;
@@ -120,7 +155,8 @@ async function sendReminder(client, event) {
   }
   const messages = warService.buildReminderMessages(`${header}\nChưa đăng ký:`, ids);
   for (const content of messages) {
-    await channel.send({ content, allowedMentions: { parse: ['users'] } });
+    const msg = await channel.send({ content, allowedMentions: { parse: ['users'] } });
+    await warService.trackMessage(event, channel.id, msg.id);
   }
   logEvent('sched', 'remind', { eid: String(event._id), guild: event.guildId, pinged: ids.length, messages: messages.length });
 }
@@ -308,6 +344,7 @@ async function tick(client, now = new Date()) {
       ['events', eventsStep],
       ['depart', (client) => departNotice.noticeDue(client)], // a new game import: managers hear who left the game but is still on Discord
       ['offwarn', (client) => offNotice.noticeDue(client)], // ... and who has been off for N days
+      ['cleanup', cleanupWarMessages], // last: Discord deletes may wait behind rate limits
     ]) {
       try {
         await step(client, now);

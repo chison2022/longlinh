@@ -32,6 +32,7 @@ let sendFails;
 let moveResults;
 let deleteErrors; // channelId -> error thrown by messages.delete
 let edited; // [channelId, messageId] of messages.edit calls
+let tracked; // [channelId, messageId] of warService.trackMessage calls
 
 beforeEach(() => {
   config = { ...guildConfigService.defaultConfig(GUILD), announceChannelId: 'new-chan', classes: ['Thiết Y'], schedule: { ...guildConfigService.defaultConfig(GUILD).schedule, ...SAT } };
@@ -46,6 +47,11 @@ beforeEach(() => {
   moveResults = [true];
   deleteErrors = {};
   edited = [];
+  tracked = [];
+  warService.trackMessage = async (event, channelId, messageId) => {
+    tracked.push([channelId, messageId]);
+    return true;
+  };
   warService.findEventByStart = async () => existing;
   warService.createEvent = async (data) => {
     created.push(data);
@@ -317,9 +323,11 @@ describe('moveWarMessage', () => {
     assert.equal((await refresher.moveWarMessage(client, config, existing)).oldDelete, 'ok');
     deleteErrors = { 'old-chan': Object.assign(new Error('Unknown Message'), { code: 10008 }) };
     assert.equal((await refresher.moveWarMessage(client, config, existing)).oldDelete, 'gone');
+    assert.deepEqual(tracked, [], 'a deleted or gone old message is not tracked');
     deleteErrors = { 'old-chan': new Error('boom') };
     const r = await refresher.moveWarMessage(client, config, existing);
     assert.equal(r.oldDelete, 'failed');
+    assert.deepEqual(tracked, [['old-chan', 'old-msg']], 'the old message the move could not delete goes to the done-war cleanup');
     assert.equal(r.event.channelId, 'new-chan');
     assert.equal(r.event.messageId, 'msg-in-new-chan');
   });

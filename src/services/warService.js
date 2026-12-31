@@ -172,6 +172,56 @@ async function createEvent(data) {
   return getEvent(id);
 }
 
+// ---------- war_messages: what the scheduler deletes from Discord once the war is done ----------
+
+// Remembers a bot message of the war `event` ({ _id, guildId }). Never throws: the message is already out, a lost row only means it
+// stays in the channel. -> true when stored.
+async function trackMessage(event, channelId, messageId) {
+  if (!event || !channelId || !messageId) return false;
+  try {
+    await db.q('insert into war_messages (message_id, guild_id, war_id, channel_id) values ($1, $2, $3, $4) on conflict (message_id) do nothing', [String(messageId), String(event.guildId), String(event._id), String(channelId)]);
+    return true;
+  } catch (err) {
+    console.error(`[war] message ${messageId} of war ${event._id} not tracked: ${err.message}`);
+    return false;
+  }
+}
+
+// Moves the card of every done war (or of `eventId` only) into war_messages and clears war_events.message_id, in one statement, so no
+// refresh edits a card that is about to be deleted. -> the war ids whose card moved.
+async function retireDoneCards(eventId = null) {
+  const rows = await db.q(
+    `with done as (
+       select id, guild_id, channel_id, message_id from war_events
+       where status = 'done' and message_id is not null and channel_id is not null and ($1::text is null or id = $1)
+       for update
+     ), kept as (
+       insert into war_messages (message_id, guild_id, war_id, channel_id) select message_id, guild_id, id, channel_id from done
+       on conflict (message_id) do nothing
+     )
+     update war_events w set message_id = null from done where w.id = done.id and w.message_id = done.message_id returning w.id`,
+    [eventId === null ? null : String(eventId)]
+  );
+  return rows.map((r) => r.id);
+}
+
+// Up to `limit` messages of done wars to delete, never-tried first, then the oldest failure; a failure younger than `retryBefore` waits.
+// attemptAt (the last failure, or null) and the war's startAt let the caller give a message up.
+function listCleanup(limit, retryBefore) {
+  return db.q(
+    `select m.message_id as "_id", m.message_id as "messageId", m.channel_id as "channelId", m.war_id as "warId", m.guild_id as "guildId",
+       m.attempt_at as "attemptAt", w.start_at as "startAt"
+     from war_messages m join war_events w on w.guild_id = m.guild_id and w.id = m.war_id
+     where w.status = 'done' and (m.attempt_at is null or m.attempt_at < $2)
+     order by m.attempt_at nulls first, m.created_at, m.message_id limit $1`,
+    [limit, retryBefore]
+  );
+}
+
+const forgetMessage = (messageId) => db.q('delete from war_messages where message_id = $1', [String(messageId)]);
+const markCleanupFailed = (messageId, at) => db.q('update war_messages set attempt_at = $2 where message_id = $1', [String(messageId), at]);
+
+// The war's war_messages rows go with it (on delete cascade): those messages are no longer deleted from Discord.
 async function deleteEvent(eventId) {
   if (!db.isId(String(eventId))) return 0;
   const rows = await db.q('delete from war_events where id = $1 returning id', [String(eventId)]);
@@ -317,6 +367,11 @@ module.exports = {
   listAllWithMessage,
   createEvent,
   deleteEvent,
+  trackMessage,
+  retireDoneCards,
+  listCleanup,
+  forgetMessage,
+  markCleanupFailed,
   setMessage,
   moveMessage,
   claimPost,

@@ -318,8 +318,14 @@ describe('adm:unreg / adm:unregping / adm:roster handlers', () => {
 
   let claimedAt;
   let leaveIds;
+  let tracked; // [channelId, messageId] of warService.trackMessage calls
   beforeEach(() => {
     sent = [];
+    tracked = [];
+    mock.method(warService, 'trackMessage', async (_event, channelId, messageId) => {
+      tracked.push([channelId, messageId]);
+      return true;
+    });
     leaveIds = new Set();
     clearMemberCache();
     claimedAt = null;
@@ -345,7 +351,7 @@ describe('adm:unreg / adm:unregping / adm:roster handlers', () => {
   });
   const interaction = (extra = {}) => {
     const log = [];
-    const channel = { id: 'chan', send: async (p) => sent.push(p) };
+    const channel = { id: 'chan', send: async (p) => ({ id: `sent${sent.push(p)}` }) };
     const i = {
       guildId: GUILD,
       guild,
@@ -394,6 +400,8 @@ describe('adm:unreg / adm:unregping / adm:roster handlers', () => {
     assert.ok(all.includes(`<@${sid(1)}>`), 'pinged: no leave exclusion');
     assert.ok(all.includes(`<@${sid(2)}>`));
     assert.match(body(last(t.log)), /Đã nhắc 119 người/);
+    assert.ok(sent.length > 1, 'the 119 pings need more than one message');
+    assert.deepEqual(tracked, sent.map((_, k) => ['chan', `sent${k + 1}`]), 'every reminder message is deleted with the war later');
   });
   it('adm:unreg:r edits the list in place (deferUpdate)', async () => {
     const { i, log } = interaction();

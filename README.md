@@ -195,6 +195,7 @@ Toàn bộ dữ liệu nằm trong PostgreSQL (xem `db/schema.sql`). Các bảng
 | `game_characters` | Nhân vật trong game: giữ một dòng qua mọi lần nhập; có ngày rời, ngày quay lại, tên cũ |
 | `character_links` | Liên kết nhân vật ↔ tài khoản Discord (1–1) |
 | `war_events`, `registrations` | Bang chiến và báo danh |
+| `war_messages` | Tin bot gửi cho một trận (thẻ đăng ký, ping mở đăng ký, nhắc báo danh, link đội hình): bot xóa khỏi Discord khi trận kết thúc, để thành viên không xem lại được số người đã đăng ký |
 | `attendance_imports` | Mỗi lần nhập màn hình kết quả: một dòng cho mỗi trận và mỗi lượt (lúc nhập, ai nhập, file nguồn) |
 | `attendance_entries` | Chuyên cần thật (từ màn hình kết quả): mỗi tên thấy trên màn hình một dòng |
 | `guild_events`, `event_replies` | Sự kiện và trả lời |
@@ -205,7 +206,7 @@ ID của bang chiến, sự kiện, yêu cầu vào bang và thư dùng chuỗi 
 
 Mỗi dòng thuộc một server mang `guild_id` và trỏ tới dòng cha qua khóa ghép `(guild_id, id)`, nên không thể trỏ nhầm sang thành viên, nhân vật, trận hay lần nhập của server khác. Khóa có thể để trống dùng `on delete set null (cột)` (cần PostgreSQL 15 trở lên): xóa dòng cha chỉ xóa đúng cột đó, `guild_id` giữ nguyên.
 
-Không có bước nâng cấp cấu trúc: khi DB trống, bot tạo bảng từ `db/schema.sql`. DB tạo từ schema cũ (thiếu bảng `tk_links`) thì bot dừng ngay lúc khởi động; phải xóa DB và tạo lại từ `db/schema.sql`.
+Không có bước nâng cấp cấu trúc: khi DB trống, bot tạo bảng từ `db/schema.sql`. DB tạo từ schema cũ (thiếu bảng `tk_links`) thì bot dừng ngay lúc khởi động; phải xóa DB và tạo lại từ `db/schema.sql`. Ngoại lệ duy nhất: bảng thêm sau (hiện là `war_messages`) được `UPGRADE_SQL` trong `src/db.js` tạo thêm (`create ... if not exists`) mỗi lần khởi động trên DB có sẵn.
 
 ---
 

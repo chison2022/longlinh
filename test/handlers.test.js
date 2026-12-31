@@ -42,6 +42,7 @@ const NOBODY = new PermissionsBitField(PermissionFlagsBits.SendMessages);
 const ADMIN = sid(900);
 
 let stored; // event in the fake DB
+let tracked = []; // war_messages rows (warService.trackMessage)
 let writes;
 let sent; // channel.send payloads
 
@@ -70,13 +71,15 @@ beforeEach(() => {
     writes.push(['publish', id]);
     return stored.status === 'done' ? null : { ...stored, status: 'published' };
   };
+  tracked = [];
+  warService.trackMessage = async (event, channelId, messageId) => tracked.push([String(event._id), channelId, messageId]);
   mock.method(console, 'error', () => {});
   mock.method(console, 'warn', () => {});
 });
 
 function interaction(extra = {}) {
   const log = [];
-  const channel = { id: 'chan', send: async (p) => sent.push(p) };
+  const channel = { id: 'chan', send: async (p) => ({ id: `sent${sent.push(p)}` }) };
   const i = {
     guildId: GUILD,
     user: { id: ADMIN, username: 'u' },
@@ -149,6 +152,7 @@ describe('tm:pub (publish = post the lineup link)', () => {
     const log = await submit({ url: URL_OK, note: 'Tập trung 19:45 kênh Voice 1' });
     assert.equal(sent.length, 1);
     assertLinkMessage(sent[0], { note: 'Tập trung 19:45 kênh Voice 1' });
+    assert.deepEqual(tracked, [[EID, 'chan', 'sent1']], 'the lineup post is deleted with the war once it is done');
     assert.deepEqual(writes.map((w) => w[0]), ['link', 'publish']);
     assert.deepEqual(writes[0].slice(2), [URL_OK, 'Tập trung 19:45 kênh Voice 1']);
     assert.match(lastReply(log), /Đã công bố đội hình ở <#chan>/);

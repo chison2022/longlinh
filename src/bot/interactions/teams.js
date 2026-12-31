@@ -108,7 +108,8 @@ async function publishNow(interaction, eventId, confirmed, reply, link) {
   const channelId = config.announceChannelId || stored.channelId;
   try {
     const channel = await interaction.client.channels.fetch(channelId);
-    await channel.send(buildLineupLinkMessage(stored, config, { url, note }));
+    const msg = await channel.send(buildLineupLinkMessage(stored, config, { url, note }));
+    await warService.trackMessage(stored, channel.id, msg.id); // deleted once the war is done
   } catch (err) {
     console.error('[teams] publish:', err.message);
     logEvent('publish', 'failed', { ...ixCtx(interaction), eid: eventId, stage: 'send', wasOpen, channel: channelId, err });
