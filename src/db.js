@@ -174,7 +174,7 @@ function makeDb() {
     return true;
   }
 
-  // pg Pool from .env (PG_URL + PG_CA), checked with one round trip.
+  // pg Pool from .env (PG_URL, plus PG_CA for a remote server), checked with one round trip.
   async function connectPg({ max = 5 } = {}) {
     const { pgPool } = require('../config/pg');
     const b = poolBackend(pgPool(max));

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Dung may chu Ubuntu 24.04 de chay bot Long Linh (Lightsail / VPS bat ky).
 # Chay bang user thuong co quyen sudo:  bash server-setup.sh [branch]
-# Khong chua bi mat nao: .env va certs/aiven-ca.pem chep rieng sau.
+# Khong chua bi mat nao: .env chep rieng sau. Database: postgres-setup.sh (PostgreSQL ngay tren may nay).
 set -euo pipefail
 
 REPO="https://github.com/chison2022/longlinh.git"
@@ -69,7 +69,7 @@ say "Dich vu systemd"
 sudo tee /etc/systemd/system/longlinh.service >/dev/null <<EOF
 [Unit]
 Description=Long Linh Discord bot
-After=network-online.target
+After=network-online.target postgresql.service
 Wants=network-online.target
 
 [Service]
@@ -99,9 +99,9 @@ sudo systemctl enable longlinh
 cat <<'DONE'
 
 == Xong phan may chu ==
-Con lai (lam tu may Windows, xem docs/DEPLOY-LINUX.md muc 5-6):
-  1. scp .env, certs/aiven-ca.pem len /tmp
-  2. sudo install -o longlinh -g longlinh -m 600 ... (3 lenh)
-  3. TAT bot tren may Windows
+Con lai (xem docs/DEPLOY-LINUX.md):
+  1. scp .env len /tmp, roi sudo install -o longlinh -g longlinh -m 600 /tmp/env.new /opt/longlinh/.env
+  2. bash /opt/longlinh/packaging/linux/postgres-setup.sh   (database ngay tren may nay, ghi PG_URL vao .env)
+  3. TAT moi bot khac dang chay cung token
   4. sudo systemctl start longlinh && journalctl -u longlinh -f
 DONE
