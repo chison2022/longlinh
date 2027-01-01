@@ -382,7 +382,7 @@ async function onOffWarnSubmit(interaction, config) {
 
 // adm:create | adm:createModal | adm:lock | adm:regexp (see ./regExport) | adm:settings | adm:settingsModal
 // | adm:unreg[:r] | adm:unregping:<eid>[:g] | adm:unregok:<eid>[:g] | adm:move:<eid>
-// | adm:report (see ./report) | adm:game | adm:gamexlsx | adm:gameup | adm:gameupModal | adm:gameadd | adm:gameaddModal | adm:gameuid | adm:gameuidModal | adm:gmap[:r|:g] | adm:gmapp:<page> | adm:gmapm:<index>:<page>:<ver> | adm:gmaps:<index>:<ver> | adm:gmapsug:<ver> | adm:gmapg:<page>:<ver> | adm:gmapu:<index>:<ver> | adm:gmapdel (see ./gameMap)
+// | adm:report (see ./report) | adm:game | adm:gamepage | adm:gameup | adm:gameupModal | adm:gameadd | adm:gameaddModal | adm:gameuid | adm:gameuidModal | adm:gmap[:r|:g] | adm:gmapp:<page> | adm:gmapm:<index>:<page>:<ver> | adm:gmaps:<index>:<ver> | adm:gmapsug:<ver> | adm:gmapg:<page>:<ver> | adm:gmapu:<index>:<ver> | adm:gmapdel (see ./gameMap)
 // | adm:depok:<rosterId> | adm:depunlink:<rosterId> | adm:depreg:<rosterId> | adm:depmerge:<rosterId> (the "left the game, still on Discord" notice, see ./depart)
 // adm:offok:<rosterId> - ✅ Đã xử lý on the "off quá N ngày" card (admin-gated in handle): the card turns green with who handled it.
 async function onOffDone(interaction, rosterId) {
@@ -446,8 +446,8 @@ async function handle(interaction, parts) {
       return onUnregPing(interaction, config, parts[2], action === 'unregok', parts[3] === 'g');
     case 'game':
       return gameRoster.onView(interaction, config);
-    case 'gamexlsx':
-      return gameRoster.onXlsx(interaction, config);
+    case 'gamepage':
+      return gameRoster.onPage(interaction, config);
     case 'gameup':
       return gameRoster.onUpload(interaction);
     case 'gameupModal':

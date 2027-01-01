@@ -61,10 +61,11 @@ describe('healthPing', () => {
 describe('selftest', () => {
   const deps = (over = {}) => ({ env: { PG_URL: 'x', PG_CA: 'y' }, connectDb: async () => {}, disconnect: async () => {}, pingDb: async () => {}, ...over });
 
-  it('renders a real PNG (canvas + fonts) and passes without touching Discord', async () => {
+  it('loads the native canvas module and builds the roster page, without touching Discord', async () => {
     const { ok, lines } = await runSelftest(deps());
     assert.equal(ok, true, lines.join('\n'));
-    assert.ok(lines.some((l) => /^PASS canvas\+fonts: PNG \d+ bytes/.test(l)));
+    assert.ok(lines.some((l) => /^PASS canvas: icon colour #/.test(l)));
+    assert.ok(lines.some((l) => /^PASS trang HTML: \d+ bytes/.test(l)));
     assert.equal(lines.at(-1), 'SELFTEST PASS');
   });
 
@@ -74,7 +75,7 @@ describe('selftest', () => {
     assert.ok(lines.some((l) => /^PASS config: PG_URL set, server on this machine, no TLS/.test(l)));
   });
 
-  it('fails when PG_URL / PG_CA is missing, the DB ping fails, or rendering fails', async () => {
+  it('fails when PG_URL / PG_CA is missing, the DB ping fails, or the canvas module is broken', async () => {
     assert.equal((await runSelftest(deps({ env: {} }))).ok, false);
     assert.equal((await runSelftest(deps({ env: { PG_URL: 'x' } }))).ok, false);
     assert.equal((await runSelftest(deps({ env: { PG_URL: 'postgres://u:p@db.example.com/x' } }))).ok, false, 'a remote server needs PG_CA');
@@ -82,7 +83,7 @@ describe('selftest', () => {
     const r = await runSelftest(deps({ pingDb: async () => { throw new Error('boom'); }, disconnect: async () => disconnected.push(1) }));
     assert.equal(r.ok, false);
     assert.equal(disconnected.length, 1);
-    assert.equal((await runSelftest(deps({ renderPng: async () => { throw new Error('no font'); } }))).ok, false);
+    assert.equal((await runSelftest(deps({ probe: async () => { throw new Error('no canvas binary'); } }))).ok, false);
   });
 });
 

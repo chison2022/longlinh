@@ -1,7 +1,7 @@
-// In-game member roster: parse, diff, Discord matching, PNG pages, xlsx and the admin handlers (DB / Discord stubbed).
+// In-game member roster: diff, Discord matching and the admin handlers (DB / Discord stubbed). The .json reader has its
+// own file (rosterJson.test.js), the HTML page too (rosterPage.test.js).
 const { describe, it, beforeEach, mock } = require('node:test');
 const assert = require('node:assert/strict');
-const ExcelJS = require('exceljs');
 const { Collection, PermissionsBitField, PermissionFlagsBits } = require('discord.js');
 const gameRoster = require('../src/services/gameRosterService');
 const guildConfigService = require('../src/services/guildConfigService');
@@ -22,145 +22,11 @@ const adminHandler = require('../src/bot/interactions/admin');
 const gameRosterHandler = require('../src/bot/interactions/gameRoster');
 const { buildPanel } = require('../src/bot/ui/panel');
 const { buildGameUploadModal } = require('../src/bot/ui/settingsModal');
-const { renderRosterPngs } = require('../src/bot/ui/rosterImage');
-const { buildGameRosterXlsx, lastSeen } = require('../src/services/rosterWorkbook');
+const rosterPage = require('../src/services/rosterPage');
 
-const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
-const HEADER = ['STT', 'Tên nhân vật', 'Chức vụ', 'Phái', 'Lực chiến', 'Ngày vào bang', 'Trạng thái (lúc quay)'];
 const CLASSES = defaults.classes;
 
-async function workbook(rows, { sheet = 'Thành viên', header = HEADER } = {}) {
-  const wb = new ExcelJS.Workbook();
-  const ws = wb.addWorksheet(sheet);
-  ws.addRow(header);
-  rows.forEach((r) => ws.addRow(r));
-  return Buffer.from(await wb.xlsx.writeBuffer());
-}
-
 const m = (name, extra = {}) => ({ name, rank: 'Bang Chúng', className: 'Thiết Y', daysInGuild: 10, status: 'Online', ...extra });
-
-describe('parseRosterXlsx', () => {
-  it('MAX_ROWS: more than 500 member rows are rejected', async () => {
-    const rows = Array.from({ length: gameRoster.MAX_ROWS + 1 }, (_, i) => [i + 1, `N${i}`, 'Bang Chúng', 'Thiết Y', 1, 1, 'Online']);
-    await assert.rejects(gameRoster.parseRosterXlsx(await workbook(rows), CLASSES), /Quá nhiều dòng/);
-    await gameRoster.parseRosterXlsx(await workbook(rows.slice(0, gameRoster.MAX_ROWS)), CLASSES);
-  });
-  it('a name cut as "..." is stored as the cut "…" of the game', async () => {
-    const out = await gameRoster.parseRosterXlsx(await workbook([[1, 'Thiên Long Bá...', 'x', 'Thiết Y', 1, 1, ''], [2, 'Bình ...', 'x', 'Thiết Y', 1, 1, ''], [3, 'A.B', 'x', 'Thiết Y', 1, 1, '']]), CLASSES);
-    assert.deepEqual(out.map((x) => x.name), ['Thiên Long Bá…', 'Bình…', 'A.B']);
-    assert.ok(gameRoster.isCutName('Abc...') && gameRoster.isCutName('Abc…') && !gameRoster.isCutName('Abc'));
-  });
-  it('zip-bomb: a tiny archive that inflates far beyond the limits is rejected before exceljs reads it', async () => {
-    const JSZip = require('jszip');
-    const zip = new JSZip();
-    zip.file('xl/worksheets/sheet1.xml', Buffer.alloc(25 * 1024 * 1024)); // 25 MB of zeros compresses to ~25 KB
-    const bomb = await zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' });
-    assert.ok(bomb.length < 200 * 1024);
-    await assert.rejects(gameRoster.parseRosterXlsx(bomb, CLASSES), /File nén bất thường/);
-    const high = new JSZip();
-    high.file('a.xml', Buffer.alloc(2 * 1024 * 1024)); // ratio > 100 even though the total is small
-    await assert.rejects(gameRoster.parseRosterXlsx(await high.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' }), CLASSES), /File nén bất thường/);
-  });
-  it('assertZipSane relies on JSZip private entry._data sizes: fail loudly if a jszip upgrade changes that shape', async () => {
-    const JSZip = require('jszip');
-    const zip = new JSZip();
-    zip.file('a.txt', 'x'.repeat(5000));
-    const loaded = await JSZip.loadAsync(await zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' }));
-    const entry = loaded.files['a.txt'];
-    assert.ok(entry && entry._data, 'entry._data exists');
-    assert.equal(entry._data.uncompressedSize, 5000);
-    assert.ok(entry._data.compressedSize > 0 && entry._data.compressedSize < 5000);
-    assert.equal(require('jszip/package.json').version, require('../package.json').dependencies.jszip, 'jszip is pinned exactly');
-  });
-  it('L7/L10: numbers are rounded, "." and error cells are rejected, echoed text is clipped; the old "Lực chiến" column is ignored', async () => {
-    const [ok] = await gameRoster.parseRosterXlsx(await workbook([[1, 'A', 'x', 'Thiết Y', 'không phải số', 7.4, '']]), CLASSES);
-    assert.equal(ok.daysInGuild, 7);
-    assert.ok(!('power' in ok));
-    await assert.rejects(gameRoster.parseRosterXlsx(await workbook([[1, 'A', 'x', 'Thiết Y', 1, '.', '']]), CLASSES), /Ngày vào bang.*phải là số/);
-    await assert.rejects(gameRoster.parseRosterXlsx(await workbook([[1, 'A', 'x', 'Thiết Y', 1, { error: '#N/A' }, '']]), CLASSES), /ô lỗi \(#N\/A\)/);
-    await assert.rejects(gameRoster.parseRosterXlsx(await workbook([[1, 'A', 'x', 'Thiết Y', 1, 'x'.repeat(200), '']]), CLASSES), (e) => e.message.length < 120 && /…/.test(e.message));
-  });
-  it('reads the rows, converts numbers, skips empty rows and normalizes class names to the configured label', async () => {
-    const buf = await workbook([
-      [1, 'Nhất Kiếm Thử', 'Huyết Đường Chủ', 'tố vấn', 132540, 149, 'Online'],
-      [null, null, null, null, null, null, null],
-      [3, '  Cabät ', 'Bang Chúng', 'Cửu Linh', '156,967', '5', '4 giờ trước'],
-      [4, 'Lạ', 'Học Việc', 'Phái Lạ', 1, 1, ''],
-    ]);
-    const members = await gameRoster.parseRosterXlsx(buf, CLASSES);
-    assert.equal(members.length, 3);
-    assert.deepEqual(members[0], { name: 'Nhất Kiếm Thử', rank: 'Huyết Đường Chủ', className: 'Tố Vấn', daysInGuild: 149, status: 'Online', offDays: 0 });
-    assert.equal(members[1].name, 'Cabät');
-    assert.equal(members[1].daysInGuild, 5);
-    assert.equal(members[2].className, 'Phái Lạ', 'an unknown class is kept as typed');
-  });
-  it('keeps the in-game "Trạng thái" text and the days offline worked out from it; both header spellings work; old text stays unknown', async () => {
-    const statuses = ['Online', 'Trong 1 giờ', '5 giờ trước', '3 ngày trước', '1 ngày trước', '2 tháng trước', '', 'Offline', 'Trong 3 ngày'];
-    const rows = statuses.map((st, i) => [i + 1, `N${i}`, 'Bang Chúng', 'Thiết Y', 1, 1, st]);
-    const expected = [0, 0, 0, 3, 1, 60, null, null, null];
-    for (const header of [undefined, ['STT', 'Tên nhân vật', 'Chức vụ', 'Phái', 'Lực chiến', 'Ngày vào bang', 'Trạng thái']]) {
-      const out = await gameRoster.parseRosterXlsx(await workbook(rows, header ? { header } : {}), CLASSES);
-      assert.deepEqual(out.map((x) => x.status), statuses);
-      assert.deepEqual(out.map((x) => x.offDays), expected);
-    }
-  });
-  it('offDaysOf: the saved number only (an import made before it was saved has none -> unknown, never warned about)', () => {
-    assert.equal(gameRoster.offDaysOf({ status: '9 ngày trước', offDays: 9 }), 9);
-    assert.equal(gameRoster.offDaysOf({ status: '9 ngày trước' }), null);
-    assert.equal(gameRoster.offDaysOf({ status: '9 ngày trước', offDays: null }), null);
-    assert.equal(gameRoster.offDaysOf(null), null);
-  });
-  it('finds the columns by header name, whatever their order', async () => {
-    const buf = await workbook([['Online', 7, 'A', 'Thiết Y', 'Bang Chúng', 100, 1]], { header: ['Trạng thái (lúc quay)', 'Ngày vào bang', 'Tên nhân vật', 'Phái', 'Chức vụ', 'Lực chiến', 'STT'] });
-    assert.deepEqual(await gameRoster.parseRosterXlsx(buf, CLASSES), [{ name: 'A', rank: 'Bang Chúng', className: 'Thiết Y', daysInGuild: 7, status: 'Online', offDays: 0 }]);
-  });
-  it('rejects a wrong sheet, a missing header, a non-number, an empty list and garbage', async () => {
-    await assert.rejects(async () => gameRoster.parseRosterXlsx(await workbook([[1, 'A', 'x', 'y', 1, 1, 'z']], { sheet: 'Sheet1' })), /sheet "Thành viên"/);
-    await assert.rejects(async () => gameRoster.parseRosterXlsx(await workbook([[1, 'A']], { header: ['STT', 'Tên nhân vật'] })), /Thiếu cột: Chức vụ, Phái, Ngày vào bang, Trạng thái/);
-    await assert.rejects(async () => gameRoster.parseRosterXlsx(await workbook([[1, 'A', 'x', 'y', 1, 'abc', 'z']])), /Dòng 2.*Ngày vào bang/);
-    await assert.rejects(async () => gameRoster.parseRosterXlsx(await workbook([])), /không có thành viên/);
-    await assert.rejects(() => gameRoster.parseRosterXlsx(Buffer.from('not an xlsx')), /Không đọc được file/);
-  });
-});
-
-describe('diff', () => {
-  it('lists added, removed and rank changes', () => {
-    const prev = [m('A'), m('B'), m('C', { rank: 'Học Việc' })];
-    const cur = [m('A'), m('C', { rank: 'Bang Chúng' }), m('D', { className: 'Cửu Linh' })];
-    const d = gameRoster.diff(prev, cur);
-    assert.deepEqual(d.added.map((x) => x.name), ['D']);
-    assert.deepEqual(d.removed.map((x) => x.name), ['B']);
-    assert.deepEqual(d.rankChanged, [{ name: 'C', from: 'Học Việc', to: 'Bang Chúng' }]);
-    assert.deepEqual(d.renamed, []);
-  });
-  it('a rename = same class, days in the guild kept (grown by at most 30) among the leftovers (closest first), not counted as added/removed', () => {
-    const prev = [m('Old1', { daysInGuild: 100 }), m('Old2', { daysInGuild: 40 }), m('Gone', { className: 'Cửu Linh' })];
-    const cur = [m('New2', { daysInGuild: 42 }), m('New1', { daysInGuild: 107 }), m('Far', { daysInGuild: 2 })];
-    const d = gameRoster.diff(prev, cur);
-    assert.deepEqual(d.renamed.map((r) => [r.from.name, r.to.name]).sort(), [['Old1', 'New1'], ['Old2', 'New2']]);
-    assert.deepEqual(d.added.map((x) => x.name), ['Far']);
-    assert.deepEqual(d.removed.map((x) => x.name), ['Gone']);
-  });
-  it('days grown by 30 is a rename, 31 or fewer days (a newcomer) is not; another class is never a rename', () => {
-    assert.equal(gameRoster.diff([m('A', { daysInGuild: 10 })], [m('B', { daysInGuild: 40 })]).renamed.length, 1);
-    assert.equal(gameRoster.diff([m('A', { daysInGuild: 10 })], [m('B', { daysInGuild: 41 })]).renamed.length, 0);
-    assert.equal(gameRoster.diff([m('A', { daysInGuild: 10 })], [m('B', { daysInGuild: 3 })]).renamed.length, 0);
-    assert.equal(gameRoster.diff([m('A')], [m('B', { className: 'Tố Vấn' })]).renamed.length, 0);
-  });
-  it('spacing / case edits of a name are not changes; no previous import = everything added', () => {
-    assert.deepEqual(gameRoster.diff([m('Hắc  Phong')], [m('hắc phong')]).added, []);
-    assert.equal(gameRoster.diff(null, [m('A'), m('B')]).added.length, 2);
-  });
-});
-
-describe('summarize', () => {
-  it('counts ranks (first seen order) and classes (config order, then others)', () => {
-    const s = gameRoster.summarize([m('A', { className: 'Tố Vấn' }), m('B', { className: 'Thiết Y' }), m('C', { className: 'Tố Vấn', rank: 'Học Việc' }), m('D', { className: 'Lạ' })], CLASSES);
-    assert.equal(s.total, 4);
-    assert.deepEqual(s.byRank, [['Bang Chúng', 3], ['Học Việc', 1]]);
-    assert.deepEqual(s.byClass, [['Thiết Y', 1], ['Tố Vấn', 2], ['Lạ', 1]]);
-  });
-});
 
 describe('matchDiscord', () => {
   const game = [m('Nhất Kiếm Thử'), m('Hắc Phong L…'), m('Cabät'), m('Kelo'), m('Chỉ Game')];
@@ -201,88 +67,6 @@ describe('matchDiscord', () => {
   });
 });
 
-describe('renderRosterPngs', () => {
-  const many = (n) => Array.from({ length: n }, (_, i) => m(`Người ${i + 1}`, { className: CLASSES[i % CLASSES.length], inDiscord: i % 2 === 0 }));
-  const size = (buf) => ({ w: buf.readUInt32BE(16), h: buf.readUInt32BE(20) });
-
-  it('returns one PNG per 35 rows, 1500px wide', async () => {
-    for (const [n, pages] of [[0, 1], [1, 1], [35, 1], [36, 2], [64, 2], [71, 3]]) {
-      const out = await renderRosterPngs({ title: 'Thành viên', members: many(n), classes: CLASSES });
-      assert.equal(out.length, pages, `${n} rows`);
-      out.forEach((b) => {
-        assert.deepEqual(b.subarray(0, 8), PNG);
-        assert.equal(size(b).w, 1500);
-      });
-    }
-  });
-  it('the last page is shorter and a bigger pageSize means fewer pages', async () => {
-    const [a, b] = await renderRosterPngs({ title: 't', members: many(40), classes: CLASSES });
-    assert.ok(size(b).h < size(a).h);
-    assert.equal((await renderRosterPngs({ title: 't', members: many(40), classes: CLASSES }, { pageSize: 50 })).length, 1);
-  });
-  it('survives long / emoji / fancy names and unknown classes', async () => {
-    const odd = ['x'.repeat(60), '😀🔥', '', '𝓝𝓪𝓶𝓮 Ｆａｎｃｙ', 'Đặng Thuỳ Ngọc Hân Ưu Tiên Quyền Lực'].map((name) => m(name, { className: 'Phái Lạ', status: 'Trong 1 giờ'.repeat(5) }));
-    const [png] = await renderRosterPngs({ title: 'T'.repeat(100), subtitle: 's'.repeat(300), members: odd, classes: CLASSES });
-    assert.deepEqual(png.subarray(0, 8), PNG);
-  });
-});
-
-describe('buildGameRosterXlsx', () => {
-  it('writes the importable sheet and columns plus the Discord column', async () => {
-    const buf = await buildGameRosterXlsx([m('=SUM(1)', { inDiscord: true }), m('B', { className: 'Cửu Linh' })], { classes: CLASSES });
-    const members = await gameRoster.parseRosterXlsx(buf, CLASSES);
-    assert.deepEqual(members.map((x) => [x.name, x.className, x.daysInGuild]), [['=SUM(1)', 'Thiết Y', 10], ['B', 'Cửu Linh', 10]]);
-    const wb = new ExcelJS.Workbook();
-    await wb.xlsx.load(buf);
-    const ws = wb.getWorksheet('Thành viên');
-    assert.equal(ws.getRow(1).getCell(7).value, 'Discord');
-    assert.equal(ws.getRow(2).getCell(7).value, '✔ Có');
-    assert.equal(ws.getRow(3).getCell(7).value, '✘ Chưa');
-    assert.equal(ws.getRow(2).getCell(2).value, '=SUM(1)', 'a plain string, not a formula');
-  });
-});
-
-describe('buildGameRosterXlsx: dates instead of stale counts', () => {
-  const AT = new Date('2026-11-18T12:52:00Z'); // 19:52 Vietnam time
-  it('turns the days in the guild and the last-seen text into dates, and still imports the same values', async () => {
-    const list = [
-      m('A', { daysInGuild: 23, status: '7 giờ trước', inDiscord: true, discordName: 'a#discord' }),
-      m('B', { daysInGuild: 1, status: 'Trong 1 giờ' }),
-      m('C', { daysInGuild: 304, status: '1 ngày trước' }),
-      m('D', { status: 'Offline' }),
-    ];
-    const buf = await buildGameRosterXlsx(list, { classes: CLASSES, importedAt: AT });
-    const wb = new ExcelJS.Workbook();
-    await wb.xlsx.load(buf);
-    const ws = wb.getWorksheet('Thành viên');
-    const iso = (r, c) => ws.getRow(r).getCell(c).value.toISOString().slice(0, 16);
-    assert.equal(iso(2, 5).slice(0, 10), '2026-10-27', 'day 23 on 18/11: the join day is day 1');
-    assert.equal(iso(3, 5).slice(0, 10), '2026-11-18', '"1 ngày" = joined that day');
-    assert.equal(iso(2, 6), '2026-11-18T12:52', '19:52 - 7h = 12:52 Vietnam time');
-    assert.equal(ws.getRow(2).getCell(6).numFmt, 'dd/mm/yyyy hh:mm');
-    assert.equal(iso(3, 6), '2026-11-18T19:52');
-    assert.equal(iso(4, 6).slice(0, 10), '2026-11-17');
-    assert.equal(ws.getRow(4).getCell(6).numFmt, 'dd/mm/yyyy', 'a day-precise text has no hour');
-    assert.equal(ws.getRow(5).getCell(6).value, 'Không rõ');
-    assert.equal(ws.getRow(2).getCell(8).value, 'a#discord');
-    assert.equal(ws.getRow(1).getCell(10).value, 'Ngày vào bang (số ngày, tính đến 18/11)');
-    assert.equal(ws.getRow(1).getCell(11).value, 'Trạng thái (trong game lúc 18/11 19:52)');
-    const back = await gameRoster.parseRosterXlsx(buf, CLASSES);
-    assert.deepEqual(back.map((x) => [x.name, x.daysInGuild, x.status, x.offDays]), [
-      ['A', 23, '7 giờ trước', 0],
-      ['B', 1, 'Trong 1 giờ', 0],
-      ['C', 304, '1 ngày trước', 1],
-      ['D', 10, 'Offline', null],
-    ]);
-  });
-  it('lastSeen: unknown texts and a missing time give null', () => {
-    assert.equal(lastSeen('Offline', AT), null);
-    assert.equal(lastSeen('', AT), null);
-    assert.equal(lastSeen('5 giờ trước', null), null);
-    assert.equal(lastSeen('2 tuần trước', AT).date.toISOString().slice(0, 10), '2026-11-04');
-  });
-});
-
 describe('panel and upload modal', () => {
   it('the panel has the adm:game button in row 2', () => {
     const v2 = require('./discordLimits').assertV2Message(buildPanel());
@@ -302,19 +86,6 @@ describe('panel and upload modal', () => {
   });
 });
 
-describe('buildGameRosterXlsx: ID game', () => {
-  it('adds an "ID game" text column (leading zeros and 20 digits survive); empty when the character has none', async () => {
-    const buf = await buildGameRosterXlsx([m('A', { gameUid: '00123456789012345678' }), m('B')], { classes: CLASSES });
-    const wb = new ExcelJS.Workbook();
-    await wb.xlsx.load(buf);
-    const ws = wb.getWorksheet('Thành viên');
-    assert.equal(ws.getRow(1).getCell(9).value, 'ID game');
-    assert.strictEqual(ws.getRow(2).getCell(9).value, '00123456789012345678');
-    assert.ok(!ws.getRow(3).getCell(9).value);
-    assert.equal((await gameRoster.parseRosterXlsx(buf, CLASSES)).length, 2, 'still importable');
-  });
-});
-
 describe('adm:game handlers', () => {
   const GUILD = '800000000000000001';
   const MANAGE = new PermissionsBitField(PermissionFlagsBits.ManageGuild);
@@ -324,7 +95,6 @@ describe('adm:game handlers', () => {
   let latest;
   let mappings;
   let prev;
-  let pngCalls;
   let noticed;
   let offNoticed;
 
@@ -333,13 +103,11 @@ describe('adm:game handlers', () => {
   beforeEach(() => {
     clearMemberCache();
     clearClassStyles();
-    gameRosterHandler.setImageLoader();
     config = { ...guildConfigService.defaultConfig(GUILD), classes: CLASSES };
     saved = [];
     mappings = new Map();
     panelRefreshed.length = 0;
-    pngCalls = 0;
-    latest = { _id: 'r2', importedAt: vn(2026, 10, 8, 12), importedBy: 'script', source: 'thanh-vien.xlsx', members: [m('Kelo', { className: 'Tố Vấn' }), m('Mới Vào', { className: 'Cửu Linh' }), m('Chỉ Game')] };
+    latest = { _id: 'r2', importedAt: vn(2026, 10, 8, 12), importedBy: 'script', source: 'thanh-vien-bang-2026-10-08.json', members: [m('Kelo', { className: 'Tố Vấn' }), m('Mới Vào', { className: 'Cửu Linh' }), m('Chỉ Game')] };
     prev = { _id: 'r1', importedAt: vn(2026, 10, 7, 12), members: [m('Kelo', { className: 'Tố Vấn', rank: 'Học Việc' }), m('Đã Rời'), m('Chỉ Game')] };
     guild.members.cache = new Collection([person(1, 'Kelo'), person(2, 'Người lạ'), person(3, 'Bot', true)].map((x) => [x.id, x]));
     mock.method(gameRoster, 'latest', async () => latest);
@@ -377,7 +145,7 @@ describe('adm:game handlers', () => {
   const reply = (log) => log.filter((l) => l[0] === 'editReply').pop()[1];
   const text = (e) => JSON.stringify(e.toJSON());
 
-  it('adm:game: embed with totals, classes, diff and Discord match + PNG pages + the two buttons', async () => {
+  it('adm:game: embed with totals, classes, diff and Discord match + the two buttons', async () => {
     const { i, log } = interaction();
     await adminHandler.handle(i, ['adm', 'game']);
     assert.deepEqual(log[0], ['deferReply']);
@@ -396,10 +164,8 @@ describe('adm:game handlers', () => {
     assert.match(all, /Trên Discord nhưng không khớp ai trong game: \*\*1\*\*/);
     assert.match(all, /Ban quản lý 0 · Bang Chúng 3 · Học việc 0/);
     assert.ok(embed.fields.length >= 3);
-    assert.equal(r.files.length, 1);
-    assert.equal(r.files[0].name, 'thanh-vien-game-1.png');
-    assert.deepEqual(r.files[0].attachment.subarray(0, 8), PNG);
-    assert.deepEqual(r.components[0].toJSON().components.map((c) => c.custom_id), ['adm:gamexlsx', 'adm:gmap', 'adm:gren', 'adm:gameadd', 'adm:gameup']);
+    assert.equal(r.files, undefined, 'the summary is the embed alone; the full list is one click away');
+    assert.deepEqual(r.components[0].toJSON().components.map((c) => c.custom_id), ['adm:gamepage', 'adm:gmap', 'adm:gren', 'adm:gameadd', 'adm:gameup']);
   });
   it('adm:game: linked people whose game name left the roster but who are still on Discord get a 🚪 line (no extra Discord call)', async () => {
     mappings = new Map([[sid(1), 'Kelo'], [sid(2), 'Đã Rời'], [sid(77), 'Người Đi'], [sid(3), 'Bot Cũ']]); // 77 is not in the server, 3 is a bot
@@ -416,14 +182,13 @@ describe('adm:game handlers', () => {
     await adminHandler.handle(i, ['adm', 'game']);
     assert.doesNotMatch(text(reply(log).embeds[0]), /🚪/);
   });
-  it('adm:game: a 64-member list with long names stays within embed limits and 10 files', async () => {
+  it('adm:game: a 64-member list with long names stays within the embed limits', async () => {
     latest.members = Array.from({ length: 64 }, (_, k) => m(`Tên rất dài số ${k} `.repeat(3).slice(0, 40), { className: CLASSES[k % 7], rank: `Chức ${k % 16}` }));
     prev.members = Array.from({ length: 64 }, (_, k) => m(`Tên cũ rất dài số ${k}`.repeat(2).slice(0, 40), { className: CLASSES[k % 7] }));
     const { i, log } = interaction();
     await adminHandler.handle(i, ['adm', 'game']);
     const r = reply(log);
     assertEmbed(r.embeds[0]);
-    assert.equal(r.files.length, 2);
   });
   it('adm:game without an import: hint + upload button', async () => {
     latest = null;
@@ -433,45 +198,33 @@ describe('adm:game handlers', () => {
     assert.match(r.content, /Cập nhật danh sách/);
     assert.equal(r.embeds, undefined);
   });
-  it('adm:game: when the image cannot be drawn the reply falls back to a text table', async () => {
-    gameRosterHandler.setImageLoader(() => {
-      throw new Error('no canvas binary');
+  it('adm:gamepage: attaches the editable HTML page with the Discord column filled in', async () => {
+    const { i, log } = interaction();
+    await adminHandler.handle(i, ['adm', 'gamepage']);
+    const r = reply(log);
+    assert.equal(r.files[0].name, 'thanh-vien-game-08-10.html');
+    const html = r.files[0].attachment.toString('utf8');
+    assert.ok(!html.includes('href="style.css"') && !html.includes('src="app.js"'), 'one self-contained file');
+    const found = /<script>window\.DANH_SACH_DATA = ([\s\S]*?);<\/script>/.exec(html);
+    const data = JSON.parse(found[1].replace(/\\u003c/g, '<'));
+    assert.deepEqual(data.members.map((x) => [x.name, x.inDiscord, x.discord]), [['Kelo', true, 'Kelo'], ['Mới Vào', false, ''], ['Chỉ Game', false, '']]);
+    assert.equal(data.guild.id, GUILD);
+    assert.equal(data.fileBase, 'thanh-vien-bang-2026-10-08', 'the .json the page writes carries the import day');
+    assert.match(r.content, /Bảng thành viên/);
+  });
+  it('adm:gamepage: a template error is reported, not thrown at the manager', async () => {
+    mock.method(rosterPage, 'buildRosterHtml', () => {
+      throw new Error('page template: broken');
     });
     const { i, log } = interaction();
-    await adminHandler.handle(i, ['adm', 'game']);
-    const r = reply(log);
-    assert.deepEqual(r.files, []);
-    assert.match(r.content, /Kelo — Bang Chúng — Tố Vấn/);
-    assert.ok(r.content.length <= 2000);
-    assert.equal(r.embeds.length, 1);
+    await adminHandler.handle(i, ['adm', 'gamepage']);
+    assert.match(reply(log).content, /Không tạo được file/);
   });
-  it('adm:game: a render error also falls back to text', async () => {
-    gameRosterHandler.setImageLoader(() => ({
-      PAGE_SIZE: 35,
-      renderRosterPngs: async () => {
-        pngCalls++;
-        throw new Error('boom');
-      },
-    }));
+  it('adm:gamepage without an import: the hint and the buttons', async () => {
+    latest = null;
     const { i, log } = interaction();
-    await adminHandler.handle(i, ['adm', 'game']);
-    assert.equal(pngCalls, 1);
-    assert.match(reply(log).content, /Kelo/);
-  });
-  it('adm:gamexlsx: attaches a styled .xlsx with the Discord column', async () => {
-    const { i, log } = interaction();
-    await adminHandler.handle(i, ['adm', 'gamexlsx']);
-    const r = reply(log);
-    assert.equal(r.files[0].name, 'thanh-vien-game-08-10.xlsx');
-    const wb = new ExcelJS.Workbook();
-    await wb.xlsx.load(r.files[0].attachment);
-    const ws = wb.getWorksheet('Thành viên');
-    assert.equal(ws.rowCount, 4);
-    assert.equal(ws.getRow(2).getCell(7).value, '✔ Có');
-    assert.equal(ws.getRow(3).getCell(7).value, '✘ Chưa');
-    assert.ok(ws.getRow(2).getCell(8).value, 'the linked Discord name is shown');
-    assert.ok(!ws.getRow(3).getCell(8).value);
-    assert.ok(ws.getRow(2).getCell(5).value instanceof Date, 'the join date comes from the import time');
+    await adminHandler.handle(i, ['adm', 'gamepage']);
+    assert.match(reply(log).content, /Cập nhật danh sách/);
   });
   it('adm:gameup opens the modal without deferring; denied for non-admins', async () => {
     const ok = interaction();
@@ -482,8 +235,8 @@ describe('adm:game handlers', () => {
     assert.equal(denied.log[0][0], 'reply');
     assert.match(denied.log[0][1].content, /không có quyền/);
   });
-  it('adm:game / adm:gamexlsx are admin-only', async () => {
-    for (const action of ['game', 'gamexlsx', 'gameupModal']) {
+  it('adm:game / adm:gamepage are admin-only', async () => {
+    for (const action of ['game', 'gamepage', 'gameupModal']) {
       const { i, log } = interaction({ member: { roles: [], permissions: NOBODY }, memberPermissions: NOBODY });
       await adminHandler.handle(i, ['adm', action]);
       assert.match(reply(log), /không có quyền/);
@@ -532,7 +285,7 @@ describe('adm:game handlers', () => {
       const { i, log } = interaction();
       await adminHandler.handle(i, ['adm', 'game']);
       const rows = reply(log).components.map((r) => r.toJSON().components.map((c) => c.custom_id));
-      assert.deepEqual(rows, [['adm:gamexlsx', 'adm:gmap', 'adm:gren', 'adm:gameadd', 'adm:gameup'], ['adm:gameuid']]);
+      assert.deepEqual(rows, [['adm:gamepage', 'adm:gmap', 'adm:gren', 'adm:gameadd', 'adm:gameup'], ['adm:gameuid']]);
     });
     it('opens a form: name (required) + ID (optional, 20 max); admin-only', async () => {
       const { i, log } = interaction();
@@ -575,8 +328,9 @@ describe('adm:game handlers', () => {
   });
 
   describe('adm:gameupModal', () => {
-    const URL_OK = 'https://cdn.discordapp.com/attachments/1/2/thanh-vien.xlsx';
-    const attachment = (extra = {}, size) => ({ name: 'thanh-vien.xlsx', url: URL_OK, size, ...extra });
+    const URL_OK = 'https://cdn.discordapp.com/attachments/1/2/thanh-vien-bang-2026-10-09.json';
+    const attachment = (extra = {}, size) => ({ name: 'thanh-vien-bang-2026-10-09.json', url: URL_OK, size, ...extra });
+    const listFile = (members) => Buffer.from(JSON.stringify({ type: 'longlinh-danh-sach', v: 1, members }), 'utf8');
     const submit = (att) => interaction({ fields: { getUploadedFiles: () => new Collection([['1', att]]) } });
     let fetched;
     let fetchInit;
@@ -590,7 +344,10 @@ describe('adm:game handlers', () => {
     };
 
     it('downloads, parses, saves with the uploader and source, and replies with the new summary', async () => {
-      const buf = await workbook([[1, 'Kelo', 'Bang Chúng', 'tố vấn', 100, 3, 'Online'], [2, 'B', 'Học Việc', 'Cửu Linh', 90, 1, 'Online']]);
+      const buf = listFile([
+        { name: 'Kelo', rank: 'Bang Chúng', className: 'tố vấn', daysInGuild: 3, status: 'Online' },
+        { name: 'B', rank: 'Học Việc', className: 'Cửu Linh', daysInGuild: 1, status: 'Online' },
+      ]);
       serve(buf);
       const { i, log } = submit(attachment({}, buf.length));
       await adminHandler.handle(i, ['adm', 'gameupModal']);
@@ -598,7 +355,7 @@ describe('adm:game handlers', () => {
       assert.equal(saved.length, 1);
       assert.equal(saved[0].guildId, GUILD);
       assert.equal(saved[0].importedBy, sid(900));
-      assert.equal(saved[0].source, 'thanh-vien.xlsx');
+      assert.equal(saved[0].source, 'thanh-vien-bang-2026-10-09.json');
       assert.equal(saved[0].members[0].className, 'Tố Vấn');
       assert.deepEqual(panelRefreshed.map((a) => a[1]), [GUILD], 'the dashboard (roster size + date) is scheduled to refresh after the import');
       assert.equal(noticed.length, 1, 'the "left the game" notice is tried right after the import');
@@ -609,14 +366,15 @@ describe('adm:game handlers', () => {
       assert.match(r.content, /Đã cập nhật danh sách: \*\*2\*\*/);
       assert.ok(r.embeds.length === 1);
     });
-    it('rejects a non-.xlsx name, an oversized file and a foreign host before fetching', async () => {
+    it('rejects a non-.json name (the old .xlsx included), an oversized file and a foreign host before fetching', async () => {
       serve(Buffer.alloc(1));
       for (const [att, re] of [
-        [attachment({ name: 'a.csv' }, 10), /\.xlsx/],
+        [attachment({ name: 'a.csv' }, 10), /\.json/],
+        [attachment({ name: 'thanh-vien.xlsx' }, 10), /\.json/],
         [attachment({}, gameRosterHandler.MAX_FILE_BYTES + 1), /2 MB/],
-        [attachment({ url: 'https://evil.example/a.xlsx' }, 10), /từ Discord/],
-        [attachment({ url: 'http://cdn.discordapp.com/a.xlsx' }, 10), /từ Discord/],
-        [attachment({ url: 'https://cdn.discordapp.com.evil.example/a.xlsx' }, 10), /từ Discord/],
+        [attachment({ url: 'https://evil.example/a.json' }, 10), /từ Discord/],
+        [attachment({ url: 'http://cdn.discordapp.com/a.json' }, 10), /từ Discord/],
+        [attachment({ url: 'https://cdn.discordapp.com.evil.example/a.json' }, 10), /từ Discord/],
       ]) {
         const { i, log } = submit(att);
         await adminHandler.handle(i, ['adm', 'gameupModal']);
@@ -626,7 +384,7 @@ describe('adm:game handlers', () => {
       assert.equal(saved.length, 0);
     });
     it('L6: redirects are refused, a big Content-Length or a body past 2 MB (small declared size) is cut off', async () => {
-      const buf = await workbook([[1, 'Kelo', 'Bang Chúng', 'tố vấn', 100, 3, 'Online']]);
+      const buf = listFile([{ name: 'Kelo', rank: 'Bang Chúng', className: 'tố vấn', daysInGuild: 3, status: 'Online' }]);
       serve(buf);
       let { i } = submit(attachment({}, buf.length));
       await adminHandler.handle(i, ['adm', 'gameupModal']);
@@ -661,10 +419,36 @@ describe('adm:game handlers', () => {
       assert.match(reply(log), /Không tải được/);
       assert.equal(saved.length, 1, 'only the first, valid upload was saved');
     });
+    it('a file of another server, or one built from an older list than the latest import, is refused and nothing is saved', async () => {
+      const rows = [{ name: 'Kelo', rank: 'Bang Chúng', className: 'tố vấn', daysInGuild: 3, status: 'Online' }];
+      const fileOf = (extra) => Buffer.from(JSON.stringify({ type: 'longlinh-danh-sach', v: 1, members: rows, ...extra }), 'utf8');
+      const tryUpload = async (buf) => {
+        serve(buf);
+        const { i, log } = submit(attachment({}, buf.length));
+        await adminHandler.handle(i, ['adm', 'gameupModal']);
+        return String(reply(log).content || reply(log));
+      };
+      assert.match(await tryUpload(fileOf({ guildId: '999999999999999999' })), /❌ File này là danh sách của một server khác/);
+      const older = new Date(latest.importedAt.getTime() - 60000).toISOString();
+      assert.match(await tryUpload(fileOf({ guildId: GUILD, takenAt: older })), /❌ File này dựng từ danh sách lúc .*bản mới hơn/);
+      assert.equal(saved.length, 0);
+      assert.equal(noticed.length, 0, 'no "left the game" notice for a refused file');
+
+      await tryUpload(fileOf({ guildId: GUILD, takenAt: latest.importedAt.toISOString() })); // the page of the latest import itself
+      await tryUpload(fileOf({ takenAt: new Date(latest.importedAt.getTime() + 60000).toISOString() })); // a newer video build (no guildId)
+      await tryUpload(fileOf({})); // no takenAt, no guildId: nothing to compare
+      assert.equal(saved.length, 3);
+
+      mock.method(gameRoster, 'latest', async () => {
+        throw new Error('db down');
+      });
+      assert.match(await tryUpload(fileOf({ guildId: GUILD, takenAt: older })), /❌ Không đọc được danh sách hiện có/);
+      assert.equal(saved.length, 3, 'the freshness check fails closed: nothing saved when the current list cannot be read');
+    });
     it('L6: only cdn.discordapp.com / media.discordapp.net are accepted', async () => {
       serve(Buffer.alloc(1));
       for (const host of ['discord.com', 'cdn.discordapp.com.evil.example', 'images-ext-1.discordapp.net']) {
-        const { i, log } = submit(attachment({ url: `https://${host}/a.xlsx` }, 10));
+        const { i, log } = submit(attachment({ url: `https://${host}/a.json` }, 10));
         await adminHandler.handle(i, ['adm', 'gameupModal']);
         assert.match(reply(log), /từ Discord/);
       }
@@ -676,11 +460,16 @@ describe('adm:game handlers', () => {
       await adminHandler.handle(i, ['adm', 'gameupModal']);
       assert.match(reply(log), /HTTP 404/);
 
-      const bad = await workbook([[1, 'A']], { header: ['STT', 'Tên nhân vật'] });
+      const bad = Buffer.from(JSON.stringify({ type: 'longlinh-thay-doi', v: 1, members: [] }), 'utf8');
       serve(bad);
       ({ i, log } = submit(attachment({}, bad.length)));
       await adminHandler.handle(i, ['adm', 'gameupModal']);
-      assert.match(reply(log), /Thiếu cột/);
+      assert.match(reply(log), /không phải danh sách thành viên/);
+
+      serve(Buffer.from('{ not json', 'utf8'));
+      ({ i, log } = submit(attachment({}, 10)));
+      await adminHandler.handle(i, ['adm', 'gameupModal']);
+      assert.match(reply(log), /Không đọc được file/);
       assert.equal(saved.length, 0);
     });
   });

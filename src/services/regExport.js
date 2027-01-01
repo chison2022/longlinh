@@ -1,24 +1,15 @@
 // "📋 Dữ liệu đăng ký": one self-contained HTML file (the drag-and-drop lineup board of assets/xep-doi with the war's joiners inlined),
 // so a manager can arrange the parties offline. Pure apart from loadTemplate (reads the board's files once).
 // The board itself is developed in its own folder (D:\claude\xep-doi) and copied into assets/xep-doi; it reads window.XEP_DOI_DATA.
-const fs = require('node:fs');
-const path = require('node:path');
 const { plainClass } = require('./lineupStyle');
 const { plainRoleName, normalizeRole } = require('./missions');
+const { templateOf, inlineTemplate } = require('./htmlPage');
 const { dayNameOf, formatLocalDateTime, toLocalParts } = require('../utils/time');
 
-const TEMPLATE_DIR = path.join(__dirname, '..', '..', 'assets', 'xep-doi');
 const NO_GAME_NAME = 'chưa có tên game';
 
-let template = null;
 // { html, css, js } of the board (cached for the process).
-function loadTemplate() {
-  if (!template) {
-    const read = (f) => fs.readFileSync(path.join(TEMPLATE_DIR, f), 'utf8');
-    template = { html: read('index.html'), css: read('style.css'), js: read('app.js') };
-  }
-  return template;
-}
+const loadTemplate = () => templateOf('xep-doi');
 
 // "Thứ 7 21/11 · 20:00"
 function whenOf(date) {
@@ -59,27 +50,8 @@ function buildExportData({ war, joiners, classes = [], layout, needs = [], linkG
   };
 }
 
-// JSON safe inside <script>: no "</script>", no "<!--", no line separators that old parsers choke on.
-const scriptJson = (value) =>
-  JSON.stringify(value)
-    .replace(/</g, '\\u003c')
-    .replace(/\u2028/g, '\\u2028')
-    .replace(/\u2029/g, '\\u2029');
-// CSS / JS text inside <style> / <script>: break any closing tag.
-const inlineSafe = (text, tag) => text.replace(new RegExp(`</(${tag})`, 'gi'), '<\\/$1');
-
 // The single HTML file: the board's stylesheet, data and script inlined in place of the three external references.
-function buildHtml(data, tpl = loadTemplate()) {
-  const replaceOnce = (html, re, text) => {
-    if (!re.test(html)) throw new Error(`board template: ${re} not found`);
-    return html.replace(re, () => text);
-  };
-  let html = tpl.html;
-  html = replaceOnce(html, /<link rel="stylesheet" href="style\.css">/, `<style>\n${inlineSafe(tpl.css, 'style')}\n</style>`);
-  html = replaceOnce(html, /<script src="data\.js"><\/script>/, `<script>window.XEP_DOI_DATA = ${scriptJson(data)};</script>`);
-  html = replaceOnce(html, /<script src="app\.js"><\/script>/, `<script>\n${inlineSafe(tpl.js, 'script')}\n</script>`);
-  return html;
-}
+const buildHtml = (data, tpl = loadTemplate()) => inlineTemplate(tpl, { varName: 'XEP_DOI_DATA', data });
 
 // "xep-doi-21-11.html" (the war's day in Vietnam time).
 function fileNameOf(war) {

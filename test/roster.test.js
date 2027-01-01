@@ -21,7 +21,6 @@ const { buildUnregView } = require('../src/bot/ui/unreg');
 const adminHandler = require('../src/bot/interactions/admin');
 const { onMemberUpdate, onUserUpdate, warmMembers, warmAllGuilds, startBot } = require('../src/bot/client');
 const { ensureMembers, clearMemberCache } = require('../src/bot/memberCache');
-const ExcelJS = require('exceljs');
 
 const GUILD = '800000000000000001';
 const EID = oid(7);

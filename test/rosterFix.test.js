@@ -1,7 +1,6 @@
 // Review fixes: class change, claim, export order, lineup canon, config dedupe. DB parts on an in-memory PostgreSQL; no network.
 const { describe, it, mock, before, beforeEach, afterEach } = require('node:test');
 const assert = require('node:assert/strict');
-const ExcelJS = require('exceljs');
 const db = require('../src/db');
 const { setupDb, resetDb } = require('./pgdb');
 const registrationService = require('../src/services/registrationService');

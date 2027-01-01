@@ -1,5 +1,5 @@
-// In-game member list ("Thành Viên" screen transcribed to .xlsx): storing imports, the character <-> Discord links, renames and
-// in-game IDs (DB). The pure parts live in ./roster: names.js (name keys), parse.js (the .xlsx), match.js (diff / matching);
+// In-game member list ("Thành Viên" screen transcribed to a .json file): storing imports, the character <-> Discord links, renames and
+// in-game IDs (DB). The pure parts live in ./roster: names.js (name keys), parse.js (the .json), match.js (diff / matching);
 // they are re-exported here, so callers keep using this one module.
 const db = require('../db');
 const memberStore = require('./members');

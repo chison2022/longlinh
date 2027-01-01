@@ -1,14 +1,15 @@
-// Admin view of the in-game member list: adm:game (summary + PNG table), adm:gamexlsx, adm:gameup (modal), adm:gameupModal;
-// adm:gmap* (pairing a game name with a Discord member by hand) lives in ./gameMap.
+// Admin view of the in-game member list: adm:game (summary), adm:gamepage (the editable HTML page), adm:gameup (modal),
+// adm:gameupModal; adm:gmap* (pairing a game name with a Discord member by hand) lives in ./gameMap.
 const { AttachmentBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder, escapeMarkdown } = require('discord.js');
 const gameRoster = require('../../services/gameRosterService');
 const departure = require('../../services/departureService');
 const departNotice = require('../departNotice');
 const offNotice = require('../offNotice');
-const { buildGameRosterXlsx } = require('../../services/rosterWorkbook');
+const rosterPage = require('../../services/rosterPage');
+const { classesOf } = require('./regExport');
 const { memberInfo, isStranger } = require('../../services/rosterService');
 const { formatLocalDateTime, discordTs } = require('../../utils/time');
-const { stylesOf, styleOf, lineupStyles } = require('../classStyle');
+const { stylesOf, styleOf } = require('../classStyle');
 const { ensureMembers, MEMBERS_WARNING } = require('../memberCache');
 const { buildGameUploadModal, buildGameAddModal, buildGameUidModal } = require('../ui/settingsModal');
 const { invalidateGameNames } = require('../gameNames');
@@ -17,36 +18,15 @@ const { logEvent, ixCtx } = require('../../eventLog');
 
 const MAX_FILE_BYTES = 2 * 1024 * 1024;
 const DOWNLOAD_TIMEOUT_MS = 15000;
-const MAX_FILES = 10;
 const NAMES_SHOWN = 12;
-const NO_ROSTER = 'Chưa có danh sách thành viên game. Bấm **📤 Cập nhật danh sách** để tải file .xlsx lên (sheet "Thành viên").';
-
-// The image renderer needs the native canvas binary: loaded on first use so a broken one cannot stop the bot from starting.
-let imageLoader = () => require('../ui/rosterImage');
-let rosterImage; // undefined = not tried yet, null = unavailable
-function loadRosterImage() {
-  if (rosterImage === undefined) {
-    try {
-      rosterImage = imageLoader();
-    } catch (err) {
-      rosterImage = null;
-      console.error('[gameRoster] image module unavailable, replying with text:', err);
-      logEvent('roster', 'image_failed', { stage: 'load', err });
-    }
-  }
-  return rosterImage;
-}
-
-// Tests only: swap the module loader and forget the cached result.
-function setImageLoader(loader) {
-  imageLoader = loader || (() => require('../ui/rosterImage'));
-  rosterImage = undefined;
-}
+const NO_ROSTER = 'Chưa có danh sách thành viên game. Bấm **📤 Cập nhật danh sách** để tải file .json lên (file xuất từ 📥 Bảng thành viên, hoặc dựng từ video).';
+const PAGE_FAILED = 'Không tạo được file bảng thành viên, hãy thử lại sau.';
+const PAGE_HOW_TO = 'Mở bằng Chrome hoặc Edge. Sửa xong bấm **📤 Xuất danh sách** trong trang rồi gửi file đó lên bằng **📤 Cập nhật danh sách**. Gửi xong, muốn sửa tiếp thì tải lại 📥 Bảng thành viên (file cũ hơn danh sách bot đang có sẽ bị từ chối).';
 
 // Two rows (a row holds 5 buttons at most).
 const buttons = () => [
   new ActionRowBuilder().addComponents(
-    new ButtonBuilder().setCustomId('adm:gamexlsx').setLabel('📥 Tải Excel').setStyle(ButtonStyle.Secondary),
+    new ButtonBuilder().setCustomId('adm:gamepage').setLabel('📥 Bảng thành viên').setStyle(ButtonStyle.Secondary),
     new ButtonBuilder().setCustomId('adm:gmap').setLabel('🔗 Ghép tên').setStyle(ButtonStyle.Secondary),
     new ButtonBuilder().setCustomId('adm:gren').setLabel('✏️ Đổi tên').setStyle(ButtonStyle.Secondary),
     new ButtonBuilder().setCustomId('adm:gameadd').setLabel('➕ Thêm tên game').setStyle(ButtonStyle.Secondary),
@@ -142,43 +122,6 @@ function buildEmbed(data, config, styles) {
   return embed;
 }
 
-// Plain-text table when the PNG cannot be drawn (cut to the 2000 char message limit).
-function textFallback(members) {
-  const rows = members.map((m, i) => `${i + 1}. ${String(m.name).replace(/`/g, "'")} — ${m.rank || '—'} — ${m.className}${m.inDiscord ? ' ✓' : ''}`);
-  let out = '';
-  let shown = 0;
-  for (const row of rows) {
-    if (out.length + row.length + 60 > 1900) break;
-    out += `${row}\n`;
-    shown++;
-  }
-  return `\`\`\`\n${out}\`\`\`${shown < rows.length ? `… và ${rows.length - shown} người nữa (bấm 📥 Tải Excel để xem đủ).` : ''}`;
-}
-
-async function pngFiles(data, config, styles, guild) {
-  const mod = loadRosterImage();
-  if (!mod) return null;
-  try {
-    const { roster, members } = data;
-    const pageSize = Math.max(mod.PAGE_SIZE, Math.ceil(members.length / MAX_FILES));
-    const pngs = await mod.renderRosterPngs(
-      {
-        title: `Thành viên bang — ${guild && guild.name ? guild.name : 'game'}`,
-        subtitle: `Cập nhật ${formatLocalDateTime(new Date(roster.importedAt))} · ${members.length} thành viên · ✓ = đã khớp tên Discord`,
-        members,
-        classes: config.classes,
-        styles: lineupStyles(styles),
-      },
-      { pageSize }
-    );
-    return pngs.slice(0, MAX_FILES).map((buf, i) => new AttachmentBuilder(buf, { name: `thanh-vien-game-${i + 1}.png` }));
-  } catch (err) {
-    console.error('[gameRoster] cannot render the roster image:', err);
-    logEvent('roster', 'image_failed', { stage: 'render', err });
-    return null;
-  }
-}
-
 // The summary reply (also used after an upload, with `note` on top).
 async function buildView(interaction, config, note) {
   const data = await load(interaction, config);
@@ -187,10 +130,9 @@ async function buildView(interaction, config, note) {
     return { content: [note, NO_ROSTER].filter(Boolean).join('\n'), components: buttons() };
   }
   const styles = stylesOf(interaction.guild, config);
-  const files = await pngFiles(data, config, styles, interaction.guild);
-  logEvent('roster', 'view', { ...ixCtx(interaction), hasRoster: true, members: data.members.length, matched: data.match.matched.length, complete: data.complete, image: files ? 'png' : 'text' });
-  const content = [note, data.complete ? null : MEMBERS_WARNING, files ? null : textFallback(data.members)].filter(Boolean).join('\n');
-  return { content: content || undefined, embeds: [buildEmbed(data, config, styles)], files: files || [], components: buttons(), allowedMentions: { parse: [] } };
+  logEvent('roster', 'view', { ...ixCtx(interaction), hasRoster: true, members: data.members.length, matched: data.match.matched.length, complete: data.complete });
+  const content = [note, data.complete ? null : MEMBERS_WARNING].filter(Boolean).join('\n');
+  return { content: content || undefined, embeds: [buildEmbed(data, config, styles)], components: buttons(), allowedMentions: { parse: [] } };
 }
 
 // adm:game
@@ -204,14 +146,30 @@ async function onBack(interaction, config) {
   return interaction.editReply({ ...view, content: view.content || '' });
 }
 
-// adm:gamexlsx
-async function onXlsx(interaction, config) {
+// adm:gamepage - the whole list as one HTML page the manager edits in a browser and exports as .json (services/rosterPage.js)
+async function onPage(interaction, config, fetchFn = globalThis.fetch) {
   const data = await load(interaction, config);
   if (!data) return interaction.editReply({ content: NO_ROSTER, components: buttons() });
-  const styles = stylesOf(interaction.guild, config);
-  const xlsx = await buildGameRosterXlsx(data.members, { classes: config.classes, styles: lineupStyles(styles), importedAt: data.roster.importedAt });
-  const day = formatLocalDateTime(new Date(data.roster.importedAt)).split(' ')[0].replace('/', '-');
-  return interaction.editReply({ content: `📥 Thành viên game — ${data.members.length} người${data.complete ? '' : `\n${MEMBERS_WARNING}`}`, files: [new AttachmentBuilder(xlsx, { name: `thanh-vien-game-${day}.xlsx` })] });
+  let html;
+  try {
+    const classes = await classesOf(interaction.guild, config, fetchFn);
+    html = rosterPage.buildRosterHtml(rosterPage.buildRosterData(data.members, {
+      classes,
+      importedAt: data.roster.importedAt,
+      guildId: interaction.guildId,
+      guildName: interaction.guild ? interaction.guild.name : '',
+    }));
+  } catch (err) {
+    console.error('[gameRoster] cannot build the roster page:', err);
+    logEvent('roster', 'page', { ...ixCtx(interaction), ok: false, err });
+    return interaction.editReply({ content: PAGE_FAILED });
+  }
+  logEvent('roster', 'page', { ...ixCtx(interaction), ok: true, members: data.members.length });
+  const file = new AttachmentBuilder(Buffer.from(html, 'utf8'), { name: rosterPage.fileNameOf(data.roster.importedAt) });
+  return interaction.editReply({
+    content: [`📥 **Bảng thành viên** — ${data.members.length} người`, PAGE_HOW_TO, data.complete ? null : MEMBERS_WARNING].filter(Boolean).join('\n'),
+    files: [file],
+  });
 }
 
 // adm:gameup (opens the upload modal)
@@ -222,7 +180,7 @@ function onUpload(interaction) {
 const CDN_HOST = /^(cdn\.discordapp\.com|media\.discordapp\.net)$/;
 
 // A file a manager uploaded in a modal, read from Discord's CDN with a size cap. ext / kind: the accepted extension and its name.
-async function download(att, { ext = /\.xlsx$/i, kind = '.xlsx', max = MAX_FILE_BYTES } = {}) {
+async function download(att, { ext = /\.json$/i, kind = '.json', max = MAX_FILE_BYTES } = {}) {
   if (!ext.test(att.name || '')) throw new Error(`Chỉ nhận file ${kind}.`);
   const TOO_BIG = `File quá lớn (tối đa ${max >= 1024 * 1024 ? `${Math.round(max / 1024 / 1024)} MB` : `${Math.round(max / 1024)} KB`}).`;
   if (att.size > max) throw new Error(TOO_BIG);
@@ -277,14 +235,26 @@ function logImport(interaction, members, prev) {
 async function onUploadSubmit(interaction, config) {
   const files = interaction.fields.getUploadedFiles('file', true);
   const att = files.first();
-  let members;
+  let file;
   try {
-    members = await gameRoster.parseRosterXlsx(await download(att), config.classes);
+    file = gameRoster.parseRosterJson((await download(att)).toString('utf8'), config.classes);
   } catch (err) {
     logEvent('roster', 'import', { ...ixCtx(interaction), source: 'upload', ok: false, err });
     return interaction.editReply(`❌ ${err.message}`);
   }
-  const prev = await gameRoster.latest(interaction.guildId).catch(() => null); // only for the added / removed counts of the log line
+  const { members } = file;
+  let prev; // the freshness check below + the added / removed counts of the log line
+  try {
+    prev = await gameRoster.latest(interaction.guildId);
+  } catch (err) {
+    logEvent('roster', 'import', { ...ixCtx(interaction), source: 'upload', ok: false, reason: 'latest_failed', err });
+    return interaction.editReply('❌ Không đọc được danh sách hiện có để so, chưa lưu gì. Thử lại sau.'); // without it the freshness check cannot run
+  }
+  const problem = gameRoster.rosterFileProblem(file, interaction.guildId, prev && prev.importedAt);
+  if (problem) {
+    logEvent('roster', 'import', { ...ixCtx(interaction), source: 'upload', ok: false, reason: problem.reason });
+    return interaction.editReply(`❌ ${problem.message}`);
+  }
   await gameRoster.saveImport({ guildId: interaction.guildId, importedBy: interaction.user.id, source: att.name, members });
   logImport(interaction, members, prev);
   schedulePanelRefresh(interaction.client, interaction.guildId); // the dashboard shows the roster's size and date
@@ -332,4 +302,4 @@ async function onUidSubmit(interaction, config) {
   return interaction.editReply(await buildView(interaction, config, r.uid ? `✅ Đã lưu ID game **${r.uid}** cho **${esc(r.name)}**.` : `✅ Đã xoá ID game của **${esc(r.name)}**.`));
 }
 
-module.exports = { download, onUid, onUidSubmit, onView, onBack, onXlsx, onUpload, onUploadSubmit, onAdd, onAddSubmit, setImageLoader, MAX_FILE_BYTES, buildEmbedForTest: buildEmbed };
+module.exports = { download, onUid, onUidSubmit, onView, onBack, onPage, onUpload, onUploadSubmit, onAdd, onAddSubmit, MAX_FILE_BYTES, buildEmbedForTest: buildEmbed };

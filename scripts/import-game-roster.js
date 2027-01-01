@@ -1,6 +1,7 @@
-// Import the in-game member list (.xlsx, sheet "Thành viên") for a guild; each run updates the game characters (latest values, departures get left_at).
-//   npm run roster:import -- --guild <guildId> --file <path.xlsx> [--dry]
-// --dry parses and prints the summary without writing. Needs PG_URL and PG_CA in .env.
+// Import the in-game member list (.json, written by the 📥 Bảng thành viên page or by scripts/roster-video.js) for a guild; each run updates the game characters (latest values, departures get left_at).
+//   npm run roster:import -- --guild <guildId> --file <path.json> [--dry] [--force]
+// --dry parses and prints the summary without writing. A file of another server is refused; one older than the latest
+// import is refused unless --force (it would mark everyone who joined since as having left). Needs PG_URL and PG_CA in .env.
 require('dotenv').config({ quiet: true });
 const fs = require('node:fs');
 const path = require('node:path');
@@ -19,8 +20,9 @@ async function main() {
   const guildId = arg('guild');
   const file = arg('file');
   const dry = process.argv.includes('--dry');
+  const force = process.argv.includes('--force');
   if (!/^\d{17,20}$/.test(String(guildId)) || !file) {
-    throw new Error('usage: npm run roster:import -- --guild <guildId> --file <path.xlsx> [--dry]');
+    throw new Error('usage: npm run roster:import -- --guild <guildId> --file <path.json> [--dry] [--force]');
   }
   if (!process.env.PG_URL) throw new Error('PG_URL is missing in .env');
 
@@ -29,10 +31,13 @@ async function main() {
   try {
     if (!dry) await db.ensureSchema();
     const config = await require('../src/services/guildConfigService').getConfig(guildId);
-    const members = await gameRoster.parseRosterXlsx(fs.readFileSync(file), (config && config.classes) || defaults.classes);
+    const parsed = gameRoster.parseRosterJson(fs.readFileSync(file, 'utf8'), (config && config.classes) || defaults.classes);
+    const { members } = parsed;
     const sum = gameRoster.summarize(members);
     console.log(`${members.length} members: ${sum.byClass.map(([c, n]) => `${c} ${n}`).join(', ')}`);
     const prev = await gameRoster.latest(guildId);
+    const problem = gameRoster.rosterFileProblem(parsed, guildId, prev && prev.importedAt);
+    if (problem && (problem.reason === 'other_guild' || !force)) throw new Error(`${problem.message}${problem.reason === 'stale' ? ' (--force to import anyway)' : ''}`);
     let d = null;
     if (prev) {
       d = gameRoster.diff(prev.members, members);

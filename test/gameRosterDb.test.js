@@ -14,7 +14,7 @@ const T1 = new Date('2026-10-08T13:00:00Z');
 const T2 = new Date('2026-10-12T13:00:00Z');
 const T3 = new Date('2026-10-16T13:00:00Z');
 const m = (name, extra = {}) => ({ name, rank: 'Bang Chúng', className: 'Tố Vấn', daysInGuild: 3, status: 'Online', offDays: 0, ...extra });
-const save = (members, importedAt) => gr.saveImport({ guildId: G, source: 'f.xlsx', members, importedAt });
+const save = (members, importedAt) => gr.saveImport({ guildId: G, source: 'f.json', members, importedAt });
 const chars = () => db.q('select name, origin, left_at, last_import_id, position from game_characters order by id');
 
 before(setupDb);
@@ -33,7 +33,7 @@ describe('roster imports', () => {
     const head = await gr.latest(G, '_id importedAt');
     assert.equal(head.members, undefined, 'a projection without members skips the list');
     assert.deepEqual(await gr.latestRanks(G), ['Bang Chúng', 'Trưởng Lão']);
-    assert.deepEqual(await gr.latestMeta(G), { importedAt: T2, source: 'f.xlsx', count: 2 });
+    assert.deepEqual(await gr.latestMeta(G), { importedAt: T2, source: 'f.json', count: 2 });
   });
   it('one row per character across imports: the departed get left_at, a returning name gets its old row back', async () => {
     await save([m('An'), m('Bình')], T1);
@@ -296,7 +296,7 @@ describe('in-game character ID (game_uid)', () => {
   it('the same ID may exist in two guilds', async () => {
     await db.q('insert into guilds (id) values ($1)', ['800000000000000002']);
     await save([m('An')], T1);
-    await gr.saveImport({ guildId: '800000000000000002', source: 'f.xlsx', members: [m('An')], importedAt: T1 });
+    await gr.saveImport({ guildId: '800000000000000002', source: 'f.json', members: [m('An')], importedAt: T1 });
     assert.equal((await gr.setGameUid(G, 'An', '12345')).uid, '12345');
     assert.equal((await gr.setGameUid('800000000000000002', 'An', '12345')).uid, '12345');
   });

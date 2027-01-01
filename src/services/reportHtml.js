@@ -6,6 +6,7 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
+const { scriptJson, escapeHtml } = require('./htmlPage');
 
 // The embedded fonts (assets/report-fonts, see its README): Chakra Petch for headings / figures, Be Vietnam Pro for text. Both carry
 // Vietnamese; the file must render diacritics offline, so the woff2 subsets are inlined as data: URLs. Read once per process.
@@ -96,8 +97,6 @@ function reportData({ guildName, when, today, tabs, classes = [], targets = {}, 
   return { guild: guildName, when, today, classes, targets, members, week, wars: warCols, matrix, events, edit: edit || null };
 }
 
-const scriptJson = (value) => JSON.stringify(value).replace(/</g, '\\u003c').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
-const escapeHtml = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
 // guildName, when ("Thứ 7 21/11/2026 17:20"), today ("21/11/2026"), tabs (feed.buildSheet), classes [{ name, tag, color, icon }],
 // targets { official, officialCap, apprenticeCap, offDays, needs: [class names every PT needs], parties } -> the HTML document

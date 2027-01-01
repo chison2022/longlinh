@@ -1,21 +1,21 @@
-// Helper for turning a screen recording of the in-game "Thành Viên" list into the roster xlsx (used by the dong-bo-video skill).
+// Helper for turning a screen recording of the in-game "Thành Viên" list into the roster .json (used by the dong-bo-video skill).
 //   node scripts/roster-video.js latest [--dir <folder>]             videos not handled yet, oldest first (JSON)
 //   node scripts/roster-video.js mark <video> <kind> [output] [--dir <folder>]
 //                                                                     record a video as handled: kind roster | war | skip
 //   node scripts/roster-video.js frames <video> <outDir>              cropped table frames (2 fps) + counter.jpg (the "57/60 · 14/20" bar)
-//   node scripts/roster-video.js build <rows.txt> <out.xlsx> [--prev <xlsx>]
-//                                                                     rows "STT|Tên|Chức vụ|Cấp|Phái|Lực chiến|Ngày|Trạng thái" -> xlsx + diff
-// The xlsx has the sheet "Thành viên" that scripts/import-game-roster.js (and the 🎮 Thành viên game upload) read.
+//   node scripts/roster-video.js build <rows.txt> <out.json> [--prev <json>]
+//                                                                     rows "STT|Tên|Chức vụ|Cấp|Phái|Lực chiến|Ngày|Trạng thái" -> .json + diff
+// The .json is the file scripts/import-game-roster.js (and the 🎮 Thành viên game upload) read; the per-class counts and the
+// diff to the previous list are printed as JSON instead of being extra sheets.
 // Handled videos are listed in <dir>/da-xu-ly.json, so a war video or a gameplay clip is not offered again. Before the first
-// `mark`, a video counts as new when it is newer than the last thanh-vien-bang-*.xlsx; that cut-off is kept in the ledger as `since`.
+// `mark`, a video counts as new when it is newer than the last thanh-vien-bang-*.json; that cut-off is kept in the ledger as `since`.
 const fs = require('node:fs');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
-const ExcelJS = require('exceljs');
 require('dotenv').config({ quiet: true }); // ROSTER_VIDEO_DIR: the folder the recordings are saved to
 
 const VIDEO_EXT = /\.(mp4|mkv|mov)$/i;
-const ROSTER_FILE = /^thanh-vien-bang-(\d{4}-\d{2}-\d{2})\.xlsx$/;
+const ROSTER_FILE = /^thanh-vien-bang-(\d{4}-\d{2}-\d{2})\.json$/;
 
 function arg(name, fallback) {
   const i = process.argv.indexOf(`--${name}`);
@@ -87,17 +87,11 @@ function frames(video, outDir) {
   console.log(JSON.stringify({ outDir, frames: count, duration }));
 }
 
-async function readPrev(file) {
-  const wb = new ExcelJS.Workbook();
-  await wb.xlsx.readFile(file);
-  const rows = [];
-  const ws = wb.getWorksheet('Thành viên');
-  let ngayCol = 6; // older files had "Lực chiến" before it
-  ws.getRow(1).eachCell((c, n) => { if (String(c.value).startsWith('Ngày vào bang')) ngayCol = n; });
-  ws.eachRow((r, i) => {
-    if (i > 1) rows.push({ ten: String(r.getCell(2).value), chucVu: String(r.getCell(3).value), phai: String(r.getCell(4).value), ngay: Number(r.getCell(ngayCol).value) });
-  });
-  return rows;
+// A roster .json written by an earlier run -> the rows the diff works on.
+function readPrev(file) {
+  const got = JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, ''));
+  if (!got || !Array.isArray(got.members)) throw new Error(`${file}: không phải file danh sách`);
+  return got.members.map((m) => ({ ten: String(m.name || ''), chucVu: String(m.rank || ''), phai: String(m.className || ''), ngay: Number(m.daysInGuild) || 0 }));
 }
 
 function prevFor(out) {
@@ -121,31 +115,12 @@ async function build(txt, out, prevPath) {
     if (!r.ten || !r.phai || !Number.isFinite(r.lc) || !Number.isFinite(r.ngay)) problems.push(`dòng ${i + 1} thiếu cột`);
   });
 
-  const wb = new ExcelJS.Workbook();
-  const ws = wb.addWorksheet('Thành viên');
-  ws.columns = [
-    { header: 'STT', key: 'stt', width: 6 }, { header: 'Tên nhân vật', key: 'ten', width: 22 },
-    { header: 'Chức vụ', key: 'chucVu', width: 34 }, { header: 'Phái', key: 'phai', width: 13 },
-    { header: 'Ngày vào bang', key: 'ngay', width: 14 },
-    { header: 'Trạng thái (lúc quay)', key: 'tt', width: 20 },
-  ];
-  rows.forEach((r) => ws.addRow(r));
-  ws.getRow(1).font = { bold: true, color: { argb: 'FFFFFFFF' } };
-  ws.getRow(1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1F3A93' } };
-  ws.views = [{ state: 'frozen', ySplit: 1 }];
-  ws.autoFilter = 'A1:F1';
-
   const byClass = {};
   rows.forEach((r) => { (byClass[r.phai] ||= []).push(r); });
-  const sum = wb.addWorksheet('Theo phái');
-  sum.columns = [{ header: 'Phái', key: 'phai', width: 14 }, { header: 'Số người', key: 'n', width: 10 }];
-  Object.entries(byClass).sort((a, b) => b[1].length - a[1].length).forEach(([phai, l]) => sum.addRow({ phai, n: l.length }));
-  sum.getRow(1).font = { bold: true };
-
   const report = { file: out, rows: rows.length, hocViec: rows.filter((r) => fold(r.chucVu) === 'hoc viec').length, problems, byClass: Object.fromEntries(Object.entries(byClass).map(([k, v]) => [k, v.length])) };
   prevPath = prevPath || prevFor(out);
   if (prevPath) {
-    const prev = await readPrev(prevPath);
+    const prev = readPrev(prevPath);
     const nowK = new Map(rows.map((r) => [fold(r.ten), r]));
     const prevK = new Map(prev.map((p) => [fold(p.ten), p]));
     const gone = prev.filter((p) => !nowK.has(fold(p.ten)));
@@ -158,13 +133,6 @@ async function build(txt, out, prevPath) {
     }
     const rank = rows.filter((r) => prevK.has(fold(r.ten)) && prevK.get(fold(r.ten)).chucVu !== r.chucVu).map((r) => ({ ten: r.ten, from: prevK.get(fold(r.ten)).chucVu, to: r.chucVu }));
     const spelling = rows.filter((r) => prevK.has(fold(r.ten)) && prevK.get(fold(r.ten)).ten !== r.ten).map((r) => ({ from: prevK.get(fold(r.ten)).ten, to: r.ten }));
-    const d = wb.addWorksheet(`So với ${path.basename(prevPath).match(ROSTER_FILE)[1].slice(5)}`);
-    d.columns = [{ header: 'Thay đổi', key: 'k', width: 16 }, { header: 'Tên', key: 'ten', width: 24 }, { header: 'Chi tiết', key: 'ct', width: 48 }];
-    added.forEach((a) => d.addRow({ k: 'Mới vào', ten: a.ten, ct: `${a.phai} · ${a.chucVu} · ${a.ngay} ngày` }));
-    gone.forEach((g) => d.addRow({ k: 'Không còn', ten: g.ten, ct: `${g.phai} · ${g.chucVu}` }));
-    renamed.forEach((r) => d.addRow({ k: 'Đổi tên?', ten: r.to, ct: `trước là "${r.from}" (${r.phai})` }));
-    rank.forEach((p) => d.addRow({ k: 'Đổi chức vụ', ten: p.ten, ct: `${p.from} → ${p.to}` }));
-    d.getRow(1).font = { bold: true };
     Object.assign(report, {
       prev: prevPath,
       prevRows: prev.length,
@@ -175,8 +143,15 @@ async function build(txt, out, prevPath) {
       spelling,
     });
   }
-  await wb.xlsx.writeFile(out);
-  console.log(JSON.stringify(report, null, 1));
+  const day = (path.basename(out).match(ROSTER_FILE) || [])[1] || null;
+  const file = {
+    type: 'longlinh-danh-sach',
+    v: 1,
+    takenAt: new Date().toISOString(),
+    members: rows.map((r) => ({ name: r.ten, rank: String(r.chucVu || '').trim(), className: String(r.phai || '').trim(), daysInGuild: r.ngay, status: String(r.tt || '').trim() })),
+  };
+  fs.writeFileSync(out, `${JSON.stringify(file, null, 1)}\n`);
+  console.log(JSON.stringify({ ...report, day }, null, 1));
 }
 
 async function main() {
@@ -186,7 +161,7 @@ async function main() {
   if (cmd === 'mark' && a && b) return console.log(JSON.stringify(mark(dir, a, b, c)));
   if (cmd === 'frames' && a && b) return frames(a, b);
   if (cmd === 'build' && a && b) return build(a, b, arg('prev'));
-  throw new Error('usage: roster-video.js latest [--dir <dir>] | mark <video> <roster|war|skip> [output] [--dir <dir>] | frames <video> <outDir> | build <rows.txt> <out.xlsx> [--prev <xlsx>]');
+  throw new Error('usage: roster-video.js latest [--dir <dir>] | mark <video> <roster|war|skip> [output] [--dir <dir>] | frames <video> <outDir> | build <rows.txt> <out.json> [--prev <json>]');
 }
 
 module.exports = { latest, mark, LEDGER };
