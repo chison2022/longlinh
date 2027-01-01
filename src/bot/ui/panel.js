@@ -315,7 +315,26 @@ function buildVoiceSetupView(config, note, ctx = {}) {
   };
 }
 
+// /setup on a fresh server: what ⚡ Cài nhanh does, and the way to the full view (setup:main always draws it).
+function buildIntroView(note) {
+  const lines = [
+    '**Cài đặt bot bang hội**',
+    'Bấm **⚡ Cài nhanh**, bot tự làm hết những gì làm được:',
+    '• tìm kênh thông báo bang chiến và kênh admin theo tên (không tự tạo kênh: thiếu kênh nào bot sẽ nói cần tạo kênh gì)',
+    '• tìm role thành viên theo tên, không có thì tạo; tạo role cho các phái còn thiếu',
+    '• bật tự mở đăng ký bang chiến T2 12:00 và đăng các bảng',
+    'Muốn tự chọn từng mục thì bấm **✏️ Tự chọn**. Cài xong vẫn sửa được ở /setup.',
+  ];
+  if (note) lines.push('', note);
+  return {
+    content: truncate(lines.join('\n'), 2000),
+    allowedMentions: { parse: [] },
+    components: [new ActionRowBuilder().addComponents(button('setup:quick', '⚡ Cài nhanh', ButtonStyle.Success), button('setup:main', '✏️ Tự chọn'))],
+  };
+}
+
 function buildSetupView(config, note, ctx = {}) {
+  if (ctx.view === 'intro') return buildIntroView(note);
   if (ctx.view === 'feat') return buildFeaturesSetupView(config, note);
   if (ctx.view === 'adv') return buildAdvancedSetupView(config, note);
   if (ctx.view === 'gate') return buildGateSetupView(config, note, ctx);
@@ -353,6 +372,7 @@ function buildSetupView(config, note, ctx = {}) {
   const memberCount = Number.isInteger(ctx.memberCount) ? ` (${ctx.memberCount} người)` : '';
   const lines = [
     '**Cài đặt bot bang hội**',
+    ...(note && ctx.noteFirst ? [note, ''] : []), // the ⚡ Cài nhanh summary: before the status lines, so the 2000-char cut never drops it
     channelLine('Kênh thông báo', config.announceChannelId, ctx.guild),
     channelLine('Kênh admin', config.adminChannelId, ctx.guild),
     `✅ Role quản lý: ${config.adminRoleIds.length ? config.adminRoleIds.map((id) => `<@&${id}>`).join(' ') : '_chỉ người có quyền Quản lý máy chủ_'}`,
@@ -368,7 +388,7 @@ function buildSetupView(config, note, ctx = {}) {
     const MAX_NAMES = 8;
     const names = missing.slice(0, MAX_NAMES).join(', ') + (missing.length > MAX_NAMES ? ` và ${missing.length - MAX_NAMES} phái khác` : '');
     lines.push(missing.length
-      ? `${isOn(config, 'gate') ? '⚠️' : 'ℹ️'} Role phái: ${total - missing.length}/${total} phái có role trùng tên (chưa có: ${names}). Không có role thì thành viên tự chọn phái lúc đăng ký${isOn(config, 'gate') ? ', và 🚪 Cổng vào không cấp được role phái' : ''}. Danh sách phái sửa ở bảng điều khiển → ⚙️ Cài đặt`
+      ? `${isOn(config, 'gate') ? '⚠️' : 'ℹ️'} Role phái: ${total - missing.length}/${total} phái có role trùng tên (chưa có: ${names}). Không có role thì thành viên tự chọn phái lúc đăng ký${isOn(config, 'gate') ? ', và 🚪 Cổng vào không cấp được role phái' : ''}. Bấm ⚡ Cài nhanh để bot tạo, hoặc tự tạo role trùng tên. Danh sách phái sửa ở bảng điều khiển → ⚙️ Cài đặt`
       : `✅ Role phái: đủ ${total}/${total} phái có role trùng tên`);
   }
   if (ctx.schedule) {
@@ -382,10 +402,10 @@ function buildSetupView(config, note, ctx = {}) {
   else lines.push(`✅ Bảng điều khiển: đã đăng ở <#${config.panelChannelId}>`);
   lines.push(`Tính năng đang bật: ${enabledLine(config)}`);
   if (ctx.moveEvent) lines.push('', `📌 Bài **${ctx.moveEvent.title}** đang ở <#${ctx.moveEvent.channelId}>, khác kênh thông báo hiện tại.`);
-  if (note) lines.push('', note);
+  if (note && !ctx.noteFirst) lines.push('', note);
 
-  // A plain message holds 5 rows: 4 selects + this row of at most 4 buttons (the "Chuyển bài" one only while an event message sits in another channel).
-  const lastRow = new ActionRowBuilder().addComponents(button('setup:postall', '📌 Đăng tất cả', ButtonStyle.Success), button('setup:featview', '🧩 Tính năng'), button('setup:advview', '⚙️ Nâng cao'));
+  // A plain message holds 5 rows: 4 selects + this row of at most 5 buttons (the "Chuyển bài" one only while an event message sits in another channel).
+  const lastRow = new ActionRowBuilder().addComponents(button('setup:quick', '⚡ Cài nhanh', ButtonStyle.Primary), button('setup:postall', '📌 Đăng tất cả', ButtonStyle.Success), button('setup:featview', '🧩 Tính năng'), button('setup:advview', '⚙️ Nâng cao'));
   if (ctx.moveEvent) lastRow.addComponents(button(`adm:move:${ctx.moveEvent._id}`, '📌 Chuyển bài sang kênh mới', ButtonStyle.Primary));
 
   return {

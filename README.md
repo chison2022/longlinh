@@ -67,7 +67,7 @@ Bot lo phần việc lặp lại hằng tuần của ban quản lý: mở đăng
 
 ## Luồng sử dụng
 
-1. Quản lý chạy **`/setup`**: chọn kênh thông báo, kênh admin, role quản lý, role thành viên, bật các tính năng cần dùng, rồi bấm **📌 Đăng tất cả**.
+1. Quản lý chạy **`/setup`** rồi bấm **⚡ Cài nhanh**. Bot tìm kênh thông báo bang chiến và kênh admin theo tên; bot không tự tạo kênh, thiếu kênh nào thì bot nói cần tạo kênh gì. Bot cũng tìm role thành viên theo tên (không có thì tạo role "Thành viên"), tạo role cho các phái còn thiếu, bật tự mở đăng ký T2 12:00 và đăng các bảng. Bot chỉ điền mục còn trống và không bao giờ tự chọn role quản lý. Role thành viên và lịch tự mở chỉ được đặt một lần, trên server chưa cài gì. Muốn chọn tay thì dùng các ô chọn ở /setup, rồi bấm **📌 Đăng tất cả**.
 2. Bot đăng **🏯 Bảng điều khiển** ở kênh admin. Mọi việc quản lý đi từ đây: tạo / chốt bang chiến, công bố đội hình, xem người chưa đăng ký, danh sách game, báo cáo, cài đặt.
 3. Thành viên bấm nút trên **thẻ bang chiến** ở kênh thông báo. Bấm lần đầu thì chọn phái (hoặc lấy từ role), các lần sau chỉ một cú bấm.
 4. Mỗi lần có thay đổi, bot tự cập nhật thẻ bang chiến và bảng điều khiển.

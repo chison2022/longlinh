@@ -12,7 +12,7 @@ describe('/setup main view: class roles, war schedule, dashboard', () => {
 
   it('says which classes have no Discord role of the same name, or that all do; a warning only when the gate hands out class roles', () => {
     const info = buildSetupView(base(), null, { classRoles: { total: 7, missing: ['Long Ngâm', 'Cửu Linh'] } }).content;
-    assert.match(info, /^ℹ️ Role phái: 5\/7 phái có role trùng tên \(chưa có: Long Ngâm, Cửu Linh\)\. Không có role thì thành viên tự chọn phái lúc đăng ký\. Danh sách phái/m);
+    assert.match(info, /^ℹ️ Role phái: 5\/7 phái có role trùng tên \(chưa có: Long Ngâm, Cửu Linh\)\. Không có role thì thành viên tự chọn phái lúc đăng ký\. Bấm ⚡ Cài nhanh để bot tạo, hoặc tự tạo role trùng tên\. Danh sách phái/m);
     const gate = buildSetupView(base({ features: { gate: true } }), null, { classRoles: { total: 7, missing: ['Long Ngâm'] } }).content;
     assert.match(gate, /^⚠️ Role phái: 6\/7 .*, và 🚪 Cổng vào không cấp được role phái\./m);
     assert.match(buildSetupView(base(), null, { classRoles: { total: 7, missing: [] } }).content, /^✅ Role phái: đủ 7\/7 phái có role trùng tên$/m);

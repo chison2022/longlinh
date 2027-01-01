@@ -365,7 +365,7 @@ describe('the /setup 🚪 Cổng vào sub-view and its health checks', () => {
     assert.ok(!adv({ ...config, features: { gate: false }, gateEnabled: true }).includes('setup:gateview'), 'the stored toggle wins over the legacy gateEnabled');
     assert.ok(adv({ ...config, gateEnabled: true }).includes('setup:gateview'), 'no stored toggle: gateEnabled still counts');
     const moving = buildSetupView(config, null, { moveEvent: { _id: oid(5), title: 'T', channelId: 'c-war' } }).components.at(-1).toJSON().components.map((c) => c.custom_id);
-    assert.deepEqual(moving, ['setup:postall', 'setup:featview', 'setup:advview', `adm:move:${oid(5)}`]);
+    assert.deepEqual(moving, ['setup:quick', 'setup:postall', 'setup:featview', 'setup:advview', `adm:move:${oid(5)}`]);
   });
   it('shows the gate channel + approval channel + Người lạ + Khách role selects, ✏️ Lời chào, toggle, post, back (no Chờ duyệt select); passes the Discord limits', () => {
     const guild = guildFor({});

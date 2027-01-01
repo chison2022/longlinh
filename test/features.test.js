@@ -307,19 +307,20 @@ describe('the gate hooks', () => {
 describe('/setup main view', () => {
   const config = cfg({ announceChannelId: '100000000000000001', adminChannelId: '100000000000000002' });
 
-  it('5 rows at most; rows 1-4 are the selects; row 5 has 📌 Đăng tất cả (Success), 🧩, ⚙️ (≤ 5 buttons)', () => {
+  it('5 rows at most; rows 1-4 are the selects; row 5 has ⚡ Cài nhanh (Primary), 📌 Đăng tất cả (Success), 🧩, ⚙️ (≤ 5 buttons)', () => {
     const v = buildSetupView(config);
     const { rows } = assertMessage(v);
     assert.equal(rows.length, 5);
     assert.deepEqual(rows.slice(0, 4).map((r) => r.components[0].custom_id), ['setup:announce', 'setup:admin', 'setup:roles', 'setup:member']);
     const last = rows[4].components;
-    assert.deepEqual(last.map((c) => [c.custom_id, c.label]), [['setup:postall', '📌 Đăng tất cả'], ['setup:featview', '🧩 Tính năng'], ['setup:advview', '⚙️ Nâng cao']]);
-    assert.equal(last[0].style, 3, 'Success');
+    assert.deepEqual(last.map((c) => [c.custom_id, c.label]), [['setup:quick', '⚡ Cài nhanh'], ['setup:postall', '📌 Đăng tất cả'], ['setup:featview', '🧩 Tính năng'], ['setup:advview', '⚙️ Nâng cao']]);
+    assert.equal(last[0].style, 1, 'Primary');
+    assert.equal(last[1].style, 3, 'Success');
   });
   it('the "Chuyển bài" button joins them while an event message sits in another channel: still 5 rows, 4 buttons', () => {
     const v = buildSetupView(config, null, { moveEvent: { _id: 'e9', title: 'T', channelId: 'old' } });
     const last = assertMessage(v).rows[4].components;
-    assert.deepEqual(last.map((c) => c.custom_id), ['setup:postall', 'setup:featview', 'setup:advview', 'adm:move:e9']);
+    assert.deepEqual(last.map((c) => c.custom_id), ['setup:quick', 'setup:postall', 'setup:featview', 'setup:advview', 'adm:move:e9']);
     assert.ok(last.length <= 5);
   });
   it('the health lines stay and one line lists the enabled features', () => {

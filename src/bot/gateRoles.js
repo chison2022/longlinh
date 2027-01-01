@@ -2,7 +2,7 @@
 // The bot never edits channel permissions: the owner hides the channels by hand (docs/LUONG-BOT.md, "Cổng vào").
 const { PermissionFlagsBits } = require('discord.js');
 const { normalizeName, classId } = require('../services/registrationService');
-const { plainClass } = require('../services/lineupStyle');
+const { plainClass, chipColor } = require('../services/lineupStyle');
 const { missingPermissions } = require('./ui/panel');
 
 const KIND_LABEL = { member: 'Thành viên', class: 'phái', stranger: 'Người lạ', guest: 'Khách' };
@@ -51,6 +51,51 @@ function findClassRole(guild, className) {
     if (normalizeName(role.name) === id) return role;
   }
   return null;
+}
+
+// null when the bot may create roles in `guild`, else 'no_bot' | 'no_manage_roles'.
+function createProblem(guild) {
+  const me = guild && guild.members && guild.members.me;
+  if (!me) return 'no_bot';
+  if (!me.permissions || !me.permissions.has(PermissionFlagsBits.ManageRoles)) return 'no_manage_roles';
+  return null;
+}
+
+// A role with no permissions, not hoisted, not mentionable. New roles land just above @everyone, so below the bot's top role: the
+// bot can hand them out. -> { role } | { problem: 'no_bot' | 'no_manage_roles' | 'failed', error? }
+async function createPlainRole(guild, { name, color }, reason) {
+  const problem = createProblem(guild);
+  if (problem) return { problem };
+  try {
+    return { role: await guild.roles.create({ name: String(name).slice(0, 100), colors: { primaryColor: color }, permissions: [], mentionable: false, hoist: false, reason }) };
+  } catch (err) {
+    return { problem: 'failed', error: err.message };
+  }
+}
+
+// ⚡ Cài nhanh: a role for every class that has none (same match as findClassRole), named like the class without its emoji,
+// coloured like its lineup chip (createPlainRole). Runs one guild at a time (a second press while it runs gets problem 'busy').
+// -> { problem: null | 'busy' | 'no_bot' | 'no_manage_roles', created: [name], failed: [{ name, error }] }
+const creating = new Set();
+async function createClassRoles(guild, classes, reason) {
+  const problem = createProblem(guild);
+  if (problem) return { problem, created: [], failed: [] };
+  if (creating.has(guild.id)) return { problem: 'busy', created: [], failed: [] };
+  creating.add(guild.id);
+  const created = [];
+  const failed = [];
+  try {
+    for (const [i, c] of (classes || []).entries()) {
+      if (findClassRole(guild, c)) continue; // also skips a second class whose plain name matches a role made a moment ago
+      const name = plainClass(c).slice(0, 100);
+      const res = await createPlainRole(guild, { name, color: chipColor(i) }, reason);
+      if (res.role) created.push(name);
+      else failed.push({ name, error: res.error || res.problem });
+    }
+  } finally {
+    creating.delete(guild.id);
+  }
+  return { problem: null, created, failed };
 }
 
 // Why a class role must not be handed out, or null. Needs the config for the admin roles.
@@ -168,4 +213,4 @@ function gateHealth(config, guild) {
   return lines;
 }
 
-module.exports = { PRIVILEGED, unsafeRole, KIND_LABEL, PROBLEM_TEXT, findClassRole, roleProblem, checkRoles, failureLine, gateHealth, roleLabel };
+module.exports = { PRIVILEGED, unsafeRole, KIND_LABEL, PROBLEM_TEXT, findClassRole, createClassRoles, createPlainRole, roleProblem, checkRoles, failureLine, gateHealth, roleLabel };

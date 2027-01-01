@@ -83,7 +83,7 @@ describe('the /setup 🎉 Sự kiện sub-view', () => {
   it('the main view has 📌 Đăng tất cả / 🧩 / ⚙️ (≤ 5 buttons); the 🎉 button lives in ⚙️ Nâng cao, only while the feature is on', () => {
     const main = buildSetupView(config);
     const last = main.components.at(-1).toJSON().components;
-    assert.deepEqual(last.map((c) => c.custom_id), ['setup:postall', 'setup:featview', 'setup:advview']);
+    assert.deepEqual(last.map((c) => c.custom_id), ['setup:quick', 'setup:postall', 'setup:featview', 'setup:advview']);
     assertMessage(main);
     const ids = (cfg) => buildSetupView(cfg, null, { view: 'adv' }).components[0].toJSON().components;
     const on = ids({ ...config, features: { events: true } });
