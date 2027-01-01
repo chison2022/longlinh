@@ -19,6 +19,7 @@ const { inboxOf } = require('./mailbox');
 const { NO_PERMISSION, eph } = require('./common');
 const { logEvent, ixCtx } = require('../../eventLog');
 const voiceHang = require('../voiceHang');
+const quickSetup = require('../quickSetup'); // namespace: looked up at call time (tests stub it)
 
 // SHA-256 fingerprint of the installed mailbox public key (null when there is none): the owner compares it with the keygen output.
 function mailKeyFingerprint() {
@@ -28,8 +29,10 @@ function mailKeyFingerprint() {
 
 // The /setup view with live checks: the bot's permissions in both channels, the member count of the member role (cache
 // complete only) and - when the open/locked war message is not in the announce channel - the button that moves it.
+// view 'intro': the fresh-server screen (only /setup itself asks for it); 'quick': the main view with the ⚡ summary first.
 async function setupView(interaction, config, note, view = null) {
   const guild = interaction.guild;
+  if (view === 'intro') return buildSetupView(config, note, { view });
   if (view === 'gn' || view === 'feat' || view === 'adv') return buildSetupView(config, note, { guild, view });
   if (view === 'ev') return buildSetupView(config, note, { guild, view, watchOn: require('../client').messageContentEnabled() }); // (lazy: client.js loads this module)
   if (view === 'gate') return buildSetupView(config, note, { guild, view, health: gateHealth(config, guild) });
@@ -53,10 +56,10 @@ async function setupView(interaction, config, note, view = null) {
   const classRoles = roles ? { total: classes.length, missing: classes.filter((c) => !findClassRole(guild, c)).map((c) => plainClass(c) || c) } : null;
   const { war, open } = formatSettings(config);
   const schedule = { war, open: open.replace(/\s*\+tag$/, ''), ping: Boolean(open && config.schedule.openPing) };
-  return buildSetupView(config, note, { guild, memberCount, moveEvent, botRoleIds, classRoles, schedule });
+  return buildSetupView(config, note, { guild, memberCount, moveEvent, botRoleIds, classRoles, schedule, noteFirst: view === 'quick' });
 }
 
-// setup:announce | setup:admin | setup:roles | setup:member | setup:postall (📌 Đăng tất cả) | setup:featview | setup:features (the 🧩 Tính năng select) | setup:advview (⚙️ Nâng cao) | setup:post | setup:gnview | setup:main | setup:gnchan | setup:gnpost
+// setup:announce | setup:admin | setup:roles | setup:member | setup:quick (⚡ Cài nhanh) | setup:postall (📌 Đăng tất cả) | setup:featview | setup:features (the 🧩 Tính năng select) | setup:advview (⚙️ Nâng cao) | setup:post | setup:gnview | setup:main | setup:gnchan | setup:gnpost
 // | setup:gateview | setup:gatechan | setup:gateadmin | setup:gatestranger | setup:gateguestrole | setup:gatetoggle | setup:gateauto | setup:gatepost | setup:gatewelcome (+ modal gatewelcomeModal) (the 🚪 Cổng vào sub-view)
 // | setup:mbview | setup:mbchan | setup:mbinbox | setup:mbpost (the 📮 Hòm thư sub-view) | setup:evview | setup:evchan | setup:evadmin | setup:evpost (the 🎉 Sự kiện sub-view)
 // (all admin-gated: the member side of the name link is gn:*, see ./gameName)
@@ -91,6 +94,17 @@ async function handle(interaction, parts) {
       config = await updateConfig(interaction.guildId, { memberRoleId: values[0] || null });
       logEvent('setup', 'channel_set', { ...ixCtx(interaction), select: 'member', set: Boolean(values[0]) });
       break;
+    case 'quick': {
+      const res = await quickSetup.runQuickSetup(interaction.client, interaction.guild, config, new Date(), ixCtx(interaction));
+      if (res.busy) {
+        note = '⏳ ⚡ Cài nhanh đang chạy, đợi vài giây rồi mở lại /setup.';
+        break;
+      }
+      config = res.config;
+      note = res.lines.join('\n');
+      view = 'quick';
+      break;
+    }
     case 'postall': {
       const results = await postAllPanels(interaction.client, config, interaction.guild);
       logResults(ixCtx(interaction), results);

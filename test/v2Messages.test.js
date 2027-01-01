@@ -614,13 +614,13 @@ describe('/setup view', () => {
     const view = await setupHandler.setupView({ guild, guildId: GUILD }, config);
     const { rows } = assertMessage(view);
     assert.equal(rows.length, 5);
-    assert.deepEqual(rows[4].components.map((c) => c.custom_id), ['setup:postall', 'setup:featview', 'setup:advview', `adm:move:${EID}`]);
+    assert.deepEqual(rows[4].components.map((c) => c.custom_id), ['setup:quick', 'setup:postall', 'setup:featview', 'setup:advview', `adm:move:${EID}`]);
     assert.match(view.content, /đang ở <#war-chan>/);
     const same = await setupHandler.setupView({ guild, guildId: GUILD }, { ...config, announceChannelId: 'war-chan' });
-    assert.deepEqual(assertMessage(same).rows[4].components.map((c) => c.custom_id), ['setup:postall', 'setup:featview', 'setup:advview']);
+    assert.deepEqual(assertMessage(same).rows[4].components.map((c) => c.custom_id), ['setup:quick', 'setup:postall', 'setup:featview', 'setup:advview']);
     event = { ...event, status: 'published' };
     const published = await setupHandler.setupView({ guild, guildId: GUILD }, config);
-    assert.deepEqual(assertMessage(published).rows[4].components.map((c) => c.custom_id), ['setup:postall', 'setup:featview', 'setup:advview'], 'published lineups are not moved');
+    assert.deepEqual(assertMessage(published).rows[4].components.map((c) => c.custom_id), ['setup:quick', 'setup:postall', 'setup:featview', 'setup:advview'], 'published lineups are not moved');
   });
   it('adm:move pressed in the /setup view re-renders that view with the result as its note (not plain text)', async () => {
     config = { ...config, announceChannelId: 'new-chan' };
@@ -672,7 +672,7 @@ describe('/setup view', () => {
     assert.ok(assertMessage(view).customIds.has(`adm:move:${EID}`));
   });
   it('"📌 Đăng / làm mới bảng điều khiển": label, edits a stored dashboard, posts when there is none', async () => {
-    assert.equal(buildSetupView(config).components[4].toJSON().components[0].label, '📌 Đăng tất cả'); // the old setup:post button (on a view posted earlier) still works below
+    assert.equal(buildSetupView(config).components[4].toJSON().components[1].label, '📌 Đăng tất cả'); // the old setup:post button (on a view posted earlier) still works below
     const run = async () => {
       const log = [];
       const i = {
@@ -704,6 +704,23 @@ describe('/setup view', () => {
     );
     assert.match(log[0].content, /Hãy chọn kênh thông báo và kênh admin trước/);
     assert.deepEqual(sent, []);
+  });
+  it('⚡ Cài nhanh: the full view with the summary right under the title; a second press while it runs is told to wait', async () => {
+    const quickSetup = require('../src/bot/quickSetup');
+    mock.method(quickSetup, 'runQuickSetup', async (_client, _guild, cfg) => ({ config: cfg, lines: ['**⚡ Cài nhanh**', '❌ Kênh admin: chưa có'] }));
+    const press = async () => {
+      const log = [];
+      await setupHandler.handle(
+        { guild, guildId: GUILD, client: clientOf(), member: { roles: [], permissions: MANAGE }, memberPermissions: MANAGE, deferUpdate: async () => {}, editReply: async (o) => log.push(o), followUp: async () => {} },
+        ['setup', 'quick']
+      );
+      return log[0];
+    };
+    const view = await press();
+    assertMessage(view);
+    assert.match(view.content, /^\*\*Cài đặt bot bang hội\*\*\n\*\*⚡ Cài nhanh\*\*\n❌ Kênh admin: chưa có\n\n/);
+    quickSetup.runQuickSetup.mock.mockImplementation(async () => ({ busy: true }));
+    assert.match((await press()).content, /⚡ Cài nhanh đang chạy/);
   });
 });
 
