@@ -57,15 +57,15 @@ function buildCreateModal(values) {
     );
 }
 
-// One .xlsx of the in-game member list (sheet "Thành viên"); the file is read from the attachment on submit.
+// One .json of the in-game member list; the file is read from the attachment on submit.
 function buildGameUploadModal() {
   return new ModalBuilder()
     .setCustomId('adm:gameupModal')
     .setTitle('Cập nhật thành viên game')
     .addLabelComponents(
       new LabelBuilder()
-        .setLabel('File danh sách (.xlsx)')
-        .setDescription('Sheet "Thành viên" như file mẫu (tải bằng nút 📥). Tối đa 2 MB.')
+        .setLabel('File danh sách (.json)')
+        .setDescription('File xuất từ 📥 Bảng thành viên, hoặc dựng từ video. Tối đa 2 MB.')
         .setFileUploadComponent(new FileUploadBuilder().setCustomId('file').setMinValues(1).setMaxValues(1).setRequired(true))
     );
 }

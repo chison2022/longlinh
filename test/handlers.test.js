@@ -9,7 +9,6 @@ const guildConfigService = require('../src/services/guildConfigService');
 const refresher = require('../src/bot/refresher');
 const defaults = require('../config/defaults');
 const { vn, oid, sid, makeRegs } = require('./helpers');
-const ExcelJS = require('exceljs');
 const { assertV2Message } = require('./discordLimits');
 
 let configCalls = 0;

@@ -10,7 +10,7 @@ const attendanceService = require('./attendanceService');
 const { isStranger } = require('./rosterService');
 const feed = require('./reportFeed');
 
-// The day a roster shows: the date in its file name (thanh-vien-bang-YYYY-MM-DD.xlsx = the video date), else when it was imported.
+// The day a roster shows: the date in its file name (thanh-vien-bang-YYYY-MM-DD.json = the video date), else when it was imported.
 function rosterDay(roster) {
   const m = /(\d{4})-(\d{2})-(\d{2})/.exec(roster.source || '');
   return m ? new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]), 5)) : roster.importedAt;

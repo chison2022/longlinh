@@ -36,7 +36,7 @@ Bot lo phần việc lặp lại hằng tuần của ban quản lý: mở đăng
 | **Môn phái và vai trò** | Môn phái lấy từ role Discord (không cần chọn lại mỗi tuần). Thành viên tự chọn vai trò mong muốn: Def, Công, Đẩy trụ, Vật tư hoặc "tùy lead". |
 | **Chưa đăng ký** | Danh sách người có role thành viên mà chưa báo danh, chia theo phái, kèm nút nhắc (một tin nhắn gom nhiều người, không tag cả server). |
 | **Công bố đội hình** | Quản lý dán link Google Sheet đội hình đã chia, bot đăng thông báo cho cả bang. |
-| **Danh sách thành viên trong game** | Quản lý tải file `.xlsx` danh sách bang (dựng từ video quay màn hình bằng `scripts/roster-video.js`). Bot vẽ bảng ảnh, so với lần trước (ai mới vào, ai rời, ai đổi chức vụ, ai **có thể** đã đổi tên) và đối chiếu với tên Discord. |
+| **Danh sách thành viên trong game** | Quản lý tải lên file `.json` danh sách bang (dựng từ video quay màn hình bằng `scripts/roster-video.js`, hoặc xuất từ trang **📥 Bảng thành viên**: một trang HTML sửa trực tiếp trong trình duyệt). Bot so với lần trước (ai mới vào, ai rời, ai đổi chức vụ, ai **có thể** đã đổi tên) và đối chiếu với tên Discord. |
 | **Liên kết tên game ↔ Discord** | Mỗi nhân vật gắn với đúng một tài khoản Discord: tự khớp theo tên, thành viên tự chọn, hoặc quản lý ghép tay. So khớp không phân biệt hoa thường, dấu, khoảng trắng và chữ giả mạo (ký tự Cyrillic hay chữ kiểu toán học trông giống chữ Latin). |
 | **✏️ Đổi tên (có xác nhận)** | Khi nhân vật đổi tên trong game, bot gợi ý cặp tên cũ → tên mới (cùng phái, số ngày trong bang khớp). Quản lý bấm xác nhận thì nhân vật giữ nguyên liên kết, lịch sử và tên cũ. Bot không bao giờ tự đổi. |
 | **Trạng thái thành viên** | Đang ở bang / Mới vào / Quay lại (kèm ngày quay lại) / Đã rời. |
@@ -58,7 +58,7 @@ Bot lo phần việc lặp lại hằng tuần của ban quản lý: mở đăng
 
 ### Công cụ cho chủ bot (chạy trên máy)
 
-- `scripts/roster-video.js`: liệt kê video chưa xử lý (ghi trong `da-xu-ly.json` ở thư mục video), cắt khung hình từ video quay danh sách bang trong game, dựng file `.xlsx` và so với lần trước.
+- `scripts/roster-video.js`: liệt kê video chưa xử lý (ghi trong `da-xu-ly.json` ở thư mục video), cắt khung hình từ video quay danh sách bang trong game, dựng file `.json` và so với lần trước.
 - `scripts/import-game-roster.js`, `scripts/import-attendance.js`: nhập danh sách bang / kết quả chuyên cần (màn hình kết quả sau trận) vào database, có chế độ `--dry` chỉ đọc.
 - `scripts/log-report.js`: tóm tắt log sự kiện của bot.
 - `scripts/mailbox-keygen.js`, `scripts/mailbox-who.js`: tạo cặp khoá hòm thư ẩn danh, tra người gửi một thư.
@@ -80,8 +80,7 @@ Bot lo phần việc lặp lại hằng tuần của ban quản lý: mở đăng
 - **PostgreSQL** qua `pg` (đang dùng gói miễn phí của Aiven). Lớp truy cập dữ liệu riêng (`src/db.js`) với giao dịch lồng nhau qua `AsyncLocalStorage`.
 - **Express** chỉ để mở `GET /health` trên `127.0.0.1` (công cụ theo dõi đọc).
 - **node-cron**: các việc định kỳ (mở đăng ký, nhắc, chốt, thông báo sau khi nhập danh sách).
-- **@napi-rs/canvas**: vẽ ảnh bảng thành viên và ảnh đội hình.
-- **ExcelJS**: đọc / xuất file danh sách `.xlsx`.
+- **@napi-rs/canvas**: đọc màu icon môn phái cho các trang HTML.
 - Kiểm thử: `node:test` + **PGlite** (PostgreSQL chạy trong bộ nhớ, không cần cài database).
 - Đóng gói: **@yao-pkg/pkg** (ra file `.exe`) + **Inno Setup 6** (bộ cài có mã hoá).
 
@@ -173,8 +172,8 @@ npm run mail:keygen       # tạo cặp khoá; chỉ khoá công khai vào confi
 | `npm run dev` | Chạy bot, tự khởi động lại khi sửa code |
 | `npm run deploy` | Đăng ký slash command |
 | `npm test` | Chạy toàn bộ kiểm thử |
-| `npm run roster:video -- latest \| mark \| frames \| build …` | Xử lý video danh sách bang → `.xlsx`; `mark <video> roster\|war\|skip` ghi nhận video đã xử lý |
-| `npm run roster:import -- --guild <id> --file <xlsx> [--dry]` | Nhập danh sách bang vào database |
+| `npm run roster:video -- latest \| mark \| frames \| build …` | Xử lý video danh sách bang → `.json`; `mark <video> roster\|war\|skip` ghi nhận video đã xử lý |
+| `npm run roster:import -- --guild <id> --file <json> [--dry] [--force]` | Nhập danh sách bang vào database. File của server khác bị từ chối; file cũ hơn lần nhập gần nhất bị từ chối, trừ khi thêm `--force` |
 | `npm run attendance:import -- --guild <id> --file <txt> --date <YYYY-MM-DD> [--dry]` | Nhập chuyên cần một trận |
 | `npm run logs:report` | Tóm tắt log sự kiện |
 | `npm run mail:keygen` / `npm run mail:who` | Khoá hòm thư ẩn danh / tra người gửi |

@@ -53,7 +53,7 @@ const CHECKLIST = [
     ],
   },
   { n: 10, title: 'Gõ tay tên không có trong danh sách', needs: [{ ev: 'gn.link', where: (e) => e.source === 'selfFree' && e.result === 'ok', label: 'gn.link selfFree ok' }] },
-  { n: 11, title: 'Cập nhật danh sách bằng file Excel', needs: [{ ev: 'roster.import', where: (e) => e.source === 'upload' }] },
+  { n: 11, title: 'Cập nhật danh sách bằng file .json', needs: [{ ev: 'roster.import', where: (e) => e.source === 'upload' }] },
   {
     n: 12,
     title: 'Ghép tên, gỡ ghép',

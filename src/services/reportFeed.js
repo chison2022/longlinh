@@ -15,7 +15,7 @@ function columnLetter(n) {
   return letters;
 }
 const fx = (f) => ({ f });
-const { lastSeen } = require('./rosterWorkbook');
+const { lastSeen } = require('./roster/status');
 
 const MEMBER_TAB = 'ThanhVien';
 const WEEK_TAB = 'BangChien_TuanNay';

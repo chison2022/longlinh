@@ -88,7 +88,7 @@ describe('📊 Báo cáo edit block', () => {
   beforeEach(async () => {
     await resetDb();
     await db.q('insert into guilds (id) values ($1)', [G]);
-    await gr.saveImport({ guildId: G, source: 'f.xlsx', members: [{ name: 'An', className: 'Tố Vấn' }, { name: 'Bình', className: 'Tố Vấn' }] });
+    await gr.saveImport({ guildId: G, source: 'f.json', members: [{ name: 'An', className: 'Tố Vấn' }, { name: 'Bình', className: 'Tố Vấn' }] });
     await db.q("update game_characters set note = 'hay off' where guild_id = $1 and name = 'Bình'", [G]);
   });
   it('routing: 📥 opens the form with no defer; ✅ / ✖ edit the preview in place; a non-admin is refused and the buttons go', async () => {

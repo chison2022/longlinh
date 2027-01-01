@@ -29,7 +29,7 @@ before(setupDb);
 beforeEach(async () => {
   await resetDb();
   await db.q('insert into guilds (id) values ($1)', [G]);
-  await gr.saveImport({ guildId: G, source: 'f.xlsx', members: [m('An'), m('Bình', { className: 'Thiết Y' }), m('Chi')], importedAt: new Date('2026-11-20T10:00:00Z') });
+  await gr.saveImport({ guildId: G, source: 'f.json', members: [m('An'), m('Bình', { className: 'Thiết Y' }), m('Chi')], importedAt: new Date('2026-11-20T10:00:00Z') });
   await gr.setMappings(G, [{ discordId: sid(1), gameName: 'An' }]);
   await db.q(`insert into war_events (id, guild_id, title, start_at, deadline_at, status) values ($1, $2, 'T7 21/11', '2026-11-21T13:00:00Z', '2026-11-21T05:00:00Z', 'done')`, [W, G]);
   await attendance.saveAttendance({ guildId: G, eventId: W, entries: [{ gameName: 'An', discordId: sid(1), how: 'link' }] });

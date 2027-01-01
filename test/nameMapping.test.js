@@ -2,7 +2,6 @@
 // game names on the lineup image / xlsx / board. Persistence on a real DB: test/gameRosterDb.test.js (in-memory PostgreSQL).
 const { describe, it, beforeEach, mock } = require('node:test');
 const assert = require('node:assert/strict');
-const ExcelJS = require('exceljs');
 const { Collection, PermissionsBitField, PermissionFlagsBits } = require('discord.js');
 const gameRoster = require('../src/services/gameRosterService');
 const guildConfigService = require('../src/services/guildConfigService');
@@ -281,7 +280,7 @@ describe('🔗 Ghép tên (adm:gmap*)', () => {
     const back = lastReply(log);
     assert.equal(back.content, '');
     assert.ok(back.embeds && back.embeds.length, 'the 🎮 summary embed');
-    assert.deepEqual(ids(back), ['adm:gamexlsx', 'adm:gmap', 'adm:gren', 'adm:gameadd', 'adm:gameup', 'adm:gameuid']);
+    assert.deepEqual(ids(back), ['adm:gamepage', 'adm:gmap', 'adm:gren', 'adm:gameadd', 'adm:gameup', 'adm:gameuid']);
   });
   it('a bot, a stranger or a stale index is not saved', async () => {
     const bot = lastReply(await press(['adm', 'gmapu', '2', 'r'], { values: [sid(3)] }));

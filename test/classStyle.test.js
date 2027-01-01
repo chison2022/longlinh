@@ -1,6 +1,6 @@
 const { describe, it, beforeEach } = require('node:test');
 const assert = require('node:assert/strict');
-const { loadEmojiImage, clearEmojiCache } = require('../src/bot/ui/canvasKit');
+const { loadEmojiImage, clearEmojiCache, iconTonesOf } = require('../src/bot/ui/canvasKit');
 const defaults = require('../config/defaults');
 const { createCanvas } = require('@napi-rs/canvas');
 const { classCodes, slug, matchClassStyles, resolveClassStyles, invalidateClassStyles, clearClassStyles, editReplyWithEmojiFallback, lineupStyles, optionEmoji } = require('../src/bot/classStyle');
@@ -14,6 +14,29 @@ const { vn, makeRegs } = require('./helpers');
 const CLASSES = defaults.classes;
 const emo = (name, id, animated = false) => ({ id, name, animated });
 const TEST_EMOJIS = ['huyetha', 'tovan', 'thantuong', 'toaimong', 'thiety', 'cuulinh', 'longngam'].map((n, i) => emo(n, `10${i}`));
+
+describe('iconTonesOf', () => {
+  beforeEach(() => clearEmojiCache());
+
+  it('draws the icon with the native canvas and returns its tones, strongest first', async () => {
+    const c = createCanvas(16, 16);
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = '#1e90ff';
+    ctx.fillRect(0, 0, 16, 10);
+    ctx.fillStyle = '#e02020';
+    ctx.fillRect(0, 10, 16, 6);
+    const { loadImage } = require('@napi-rs/canvas');
+    const tones = iconTonesOf('t1', await loadImage(c.toBuffer('image/png')));
+    assert.equal(tones.length, 2, JSON.stringify(tones));
+    assert.match(tones[0], /^#[0-9a-f]{6}$/i);
+    assert.ok(parseInt(tones[0].slice(5, 7), 16) > parseInt(tones[0].slice(1, 3), 16), `blue first, got ${tones[0]}`);
+  });
+
+  it('an image it cannot draw gives [] and is cached as []', () => {
+    assert.deepEqual(iconTonesOf('t2', {}), []);
+    assert.deepEqual(iconTonesOf('t2', null), []);
+  });
+});
 
 describe('slug', () => {
   it('lower-case, no diacritics, đ -> d, only [a-z0-9]', () => {

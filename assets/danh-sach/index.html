@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Danh sách thành viên · Thiên Các</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<a class="skip" href="#table">Bỏ qua tới bảng danh sách</a>
+
+<header class="top">
+  <div class="top-title">
+    <h1 id="page-title">Danh sách thành viên</h1>
+    <p class="top-when" id="page-when"></p>
+  </div>
+  <dl class="stats" aria-live="polite">
+    <div><dt>Trong bang</dt><dd id="stat-total">0</dd></div>
+    <div><dt>Đang xem</dt><dd id="stat-shown">0</dd></div>
+    <div class="stat-edit"><dt>Đã sửa</dt><dd id="stat-edited">0</dd></div>
+    <div class="stat-save"><dt>Lưu</dt><dd id="stat-save">Chưa sửa gì</dd></div>
+  </dl>
+  <div class="top-actions">
+    <button class="btn btn-primary" id="btn-export" type="button">📤 Xuất danh sách (.json)</button>
+    <div class="menu-wrap">
+      <button class="btn" id="btn-more" type="button" aria-haspopup="true" aria-expanded="false">Thêm ▾</button>
+      <div class="menu" id="menu" role="menu" hidden>
+        <button role="menuitem" type="button" data-act="add">➕ Thêm người vào danh sách</button>
+        <button role="menuitem" type="button" data-act="open">Mở file danh sách (.json)…</button>
+        <button role="menuitem" type="button" data-act="copy">Sao chép danh sách dạng chữ</button>
+        <button role="menuitem" type="button" data-act="reset" class="danger">Bỏ hết chỗ đã sửa</button>
+      </div>
+    </div>
+    <input type="file" id="file-open" accept="application/json,.json" hidden>
+  </div>
+</header>
+
+<section class="tools" aria-label="Tìm và lọc">
+  <label class="search">
+    <span class="sr">Tìm tên nhân vật, chức vụ hoặc tên Discord</span>
+    <input id="search" type="search" placeholder="Tìm tên, chức vụ, tên Discord…" autocomplete="off">
+  </label>
+  <div class="chips" id="chips" role="group" aria-label="Lọc theo phái"></div>
+  <div class="tool-row">
+    <label class="sr" for="sort">Sắp xếp</label>
+    <select id="sort">
+      <option value="order">Thứ tự trong game</option>
+      <option value="name">Tên A → Z</option>
+      <option value="rank">Chức vụ</option>
+      <option value="class">Phái</option>
+      <option value="days-desc">Vào bang lâu nhất</option>
+      <option value="days-asc">Mới vào bang nhất</option>
+      <option value="off-desc">Off lâu nhất</option>
+    </select>
+    <label class="only"><input type="checkbox" id="only-nodiscord"> Chưa có Discord</label>
+    <label class="only"><input type="checkbox" id="only-edited"> Chỉ dòng đã sửa</label>
+  </div>
+</section>
+
+<main class="wrap">
+  <div class="table-box">
+    <table id="table">
+      <caption class="sr">Danh sách thành viên trong game. Năm cột đầu sửa được; các cột xám lấy từ Discord, sửa trong bot.</caption>
+      <thead>
+        <tr>
+          <th scope="col" class="c-no">#</th>
+          <th scope="col" class="c-name">Tên nhân vật</th>
+          <th scope="col">Chức vụ</th>
+          <th scope="col">Phái</th>
+          <th scope="col" class="c-num">Số ngày trong bang</th>
+          <th scope="col">Trạng thái trong game</th>
+          <th scope="col" class="c-dim">Vào bang từ</th>
+          <th scope="col" class="c-dim">Online lần cuối</th>
+          <th scope="col" class="c-dim">Discord</th>
+          <th scope="col" class="c-dim">ID game</th>
+          <th scope="col" class="c-act"><span class="sr">Bỏ khỏi danh sách</span></th>
+        </tr>
+      </thead>
+      <tbody id="rows"></tbody>
+    </table>
+    <p class="empty" id="empty" hidden>Không có ai khớp. Xoá chữ trong ô tìm hoặc bỏ lọc phái.</p>
+  </div>
+  <p class="hint" id="hint"></p>
+</main>
+
+<datalist id="class-list"></datalist>
+<datalist id="rank-list"></datalist>
+<datalist id="status-list"></datalist>
+
+<div class="overlay" id="dlg" hidden><div class="sheet" id="dlg-box" role="dialog" aria-modal="true"></div></div>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script src="data.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

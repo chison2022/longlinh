@@ -27,7 +27,7 @@ guildConfigService.updateConfig = async (_guildId, patch) => {
 guildConfigService.listPanelConfigs = async () => panelConfigs;
 registrationService.listRegistrations = async () => regs;
 gameRosterService.latest = async () => roster;
-gameRosterService.latestMeta = async () => (roster ? { count: (roster.members || []).length, importedAt: roster.importedAt, source: 'x.xlsx' } : null);
+gameRosterService.latestMeta = async () => (roster ? { count: (roster.members || []).length, importedAt: roster.importedAt, source: 'x.json' } : null);
 // conditional like the real one: only forgets the dashboard whose message id is the one that failed
 guildConfigService.clearPanelIf = async (_guildId, messageId) => {
   if (config.panelMessageId !== messageId) return false;
