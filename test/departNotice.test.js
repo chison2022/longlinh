@@ -116,7 +116,7 @@ describe('buildDepartNotice', () => {
     assert.match(text, /Theo danh sách game cập nhật <t:\d+:R> \(3 người\)\./);
     assert.ok(text.includes(`• <@${sid(1)}> — tên game **Tên 0** (liên kết: admin)`));
     assert.ok(text.includes('(liên kết: tự chọn)') && text.includes('(liên kết: tự nhập)'));
-    assert.ok(text.includes('-# Có thể họ chỉ đổi tên trong game — kiểm tra trước khi kick. Bot không tự kick.'));
+    assert.ok(text.includes('-# Có thể chỉ đổi tên, kiểm tra trước khi kick.'));
     const row = c.components.find((x) => x.components && x.components[0] && x.components[0].custom_id);
     assert.deepEqual(row.components.map((b) => [b.custom_id, b.label]), [['adm:depok:abc123', '✅ Đã xử lý'], ['adm:depunlink:abc123', '🔗 Gỡ liên kết những người này']]);
   });
@@ -214,7 +214,7 @@ describe('adm:depok / adm:depunlink', () => {
     const c = payload.components[0].toJSON();
     assert.equal(c.accent_color, 0x2ecc71);
     const text = JSON.stringify(c);
-    assert.ok(text.includes('Gone1') && text.includes('Bot không tự kick'), 'the original texts are kept');
+    assert.ok(text.includes('Gone1') && text.includes('kiểm tra trước khi kick'), 'the original texts are kept');
     assert.match(text, new RegExp(`✅ <@${sid(900)}> đã xử lý <t:\\d+:R>`));
     assert.ok(!text.includes('custom_id'), 'no buttons');
   });

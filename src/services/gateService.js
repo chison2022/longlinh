@@ -32,9 +32,14 @@ function warWhen(config) {
 function defaultWelcomeMember(config, guild) {
   const lines = [`🎉 Chào mừng bạn đã vào **${guildNameOf(config, guild)}**! Mọi kênh của bang đã mở cho bạn.`, '', 'Vài việc nên làm ngay:'];
   if (config.announceChannelId) lines.push(`• ⚔️ Đăng ký bang chiến${warWhen(config)} ở ${link(config.announceChannelId)}: bấm Tham gia hoặc Vắng.`);
-  if (config.gnChannelId) lines.push(`• 🎮 Liên kết tên nhân vật trong game ở ${link(config.gnChannelId)} để quản lý xếp đội đúng người.`);
-  if (config.mailChannelId) lines.push(`• 📮 Có góp ý, thắc mắc thì gửi vào hòm thư ở ${link(config.mailChannelId)} (có thể ẩn danh).`);
-  if (config.eventChannelId) lines.push(`• 🎉 Sự kiện của bang được đăng ở ${link(config.eventChannelId)}, nhớ bấm trả lời.`);
+  // where the panels really are: 📌 Đăng tất cả falls back to the announce channel without storing a gn / mail channel
+  const gnChannel = config.gnPanelChannelId || config.gnChannelId;
+  const off = (key) => Boolean(config.features && config.features[key] === false); // switched off in 🧩: no line
+  const mailChannel = !off('mailbox') && (config.mailPanelChannelId || config.mailChannelId);
+  const eventChannel = !off('events') && (config.eventWatchChannelId || config.eventChannelId); // managers post events in the watch channel
+  if (gnChannel) lines.push(`• 🎮 Liên kết tên nhân vật trong game ở ${link(gnChannel)} để quản lý xếp đội đúng người.`);
+  if (mailChannel) lines.push(`• 📮 Có góp ý, thắc mắc thì gửi vào hòm thư ở ${link(mailChannel)} (có thể ẩn danh).`);
+  if (eventChannel) lines.push(`• 🎉 Sự kiện của bang được đăng ở ${link(eventChannel)}, nhớ bấm trả lời.`);
   lines.push('', 'Cần gì cứ nhờ quản lý. Chơi vui nhé!');
   return lines.join('\n');
 }

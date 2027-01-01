@@ -37,6 +37,7 @@ async function setupView(interaction, config, note, view = null) {
   if (view === 'ev') return buildSetupView(config, note, { guild, view, watchOn: require('../client').messageContentEnabled() }); // (lazy: client.js loads this module)
   if (view === 'gate') return buildSetupView(config, note, { guild, view, health: gateHealth(config, guild) });
   if (view === 'voice') return buildSetupView(config, note, { guild, view, voiceStatus: voiceHang.statusLine(guild, config) });
+  if (view === 'voicesent') return buildSetupView(config, note, { guild, view: 'voice' }); // just sent a join / leave: the cached voice state is still the old one
   if (view === 'mb') return buildSetupView(config, note, { guild, view, mailReady: mailboxReady(), mailFingerprint: mailKeyFingerprint() });
   let memberCount;
   if (config.memberRoleId && guild && guild.members && guild.members.cache && isComplete(guild)) {
@@ -141,6 +142,7 @@ async function handle(interaction, parts) {
       const res = await voiceHang.syncGuild(interaction.client, interaction.guildId, config);
       logEvent('setup', 'channel_set', { ...ixCtx(interaction), select: parts[1], set: Boolean(channelId), voice: res.action });
       note = voiceHang.noteOf(res, config);
+      if (res.action === 'joined' || res.action === 'left') view = 'voicesent';
       break;
     }
     case 'post':
@@ -252,7 +254,7 @@ async function handle(interaction, parts) {
       view = 'gate';
       config = await updateConfig(interaction.guildId, { gateAutoApprove: config.gateAutoApprove === false });
       logEvent('setup', 'gate_auto', { ...ixCtx(interaction), enabled: config.gateAutoApprove !== false });
-      note = config.gateAutoApprove !== false ? '🤖 Đã bật tự duyệt. Bấm 📌 để bảng cổng vào cập nhật chú thích.' : '✋ Đã tắt tự duyệt: mọi yêu cầu chờ quản lý. Bấm 📌 để bảng cổng vào cập nhật chú thích.';
+      note = config.gateAutoApprove !== false ? '🤖 Đã bật tự duyệt. Bấm 📌 để cập nhật bảng.' : '✋ Đã tắt tự duyệt. Bấm 📌 để cập nhật bảng.';
       break;
     case 'gatepost':
       view = 'gate';
@@ -276,9 +278,9 @@ async function handle(interaction, parts) {
 // The note under the 🧩 view after saving: what was saved, and the extra setup of every feature that was just turned on.
 function featuresNote(before, next) {
   const turnedOn = FEATURES.filter((f) => next[f.key] && !before[f.key]);
-  const lines = ['✅ Đã lưu. Thẻ bang chiến và bảng điều khiển sẽ cập nhật ngay.'];
+  const lines = ['✅ Đã lưu.'];
   for (const f of turnedOn) if (f.setup) lines.push(f.setup);
-  if (turnedOn.length) lines.push('Rồi bấm ↩ Quay lại → 📌 Đăng tất cả để đăng bảng của tính năng mới bật.');
+  if (turnedOn.length) lines.push('Xong bấm ↩ Quay lại → 📌 Đăng tất cả.');
   return lines.join('\n');
 }
 
@@ -307,8 +309,9 @@ async function postOne(interaction, { ev, tag, what, channelId, post, perms = 'X
 
 // The member panel "Liên kết tên trong game" in the chosen channel.
 function postGnPanel(interaction, config) {
-  if (!config.gnChannelId) return '⚠️ Hãy chọn kênh liên kết tên trước.';
-  return postOne(interaction, { ev: 'gn_panel_posted', tag: 'gn panel', what: 'bảng liên kết tên', channelId: config.gnChannelId, post: () => postOrUpdateGnPanel(interaction.client, config) });
+  const channelId = config.gnChannelId || config.announceChannelId; // same default as 📌 Đăng tất cả
+  if (!channelId) return '⚠️ Hãy chọn kênh liên kết tên trước.';
+  return postOne(interaction, { ev: 'gn_panel_posted', tag: 'gn panel', what: 'bảng liên kết tên', channelId, post: () => postOrUpdateGnPanel(interaction.client, { ...config, gnChannelId: channelId }) });
 }
 
 // The gate panel "Chào mừng" in the gate channel.
@@ -319,9 +322,10 @@ function postGatePanel(interaction, config) {
 
 // The member panel "Hòm thư góp ý" in the chosen channel.
 function postMailPanel(interaction, config) {
-  if (!config.mailChannelId) return '⚠️ Hãy chọn kênh đặt bảng hòm thư trước.';
+  const channelId = config.mailChannelId || config.announceChannelId; // same default as 📌 Đăng tất cả
+  if (!channelId) return '⚠️ Hãy chọn kênh đặt bảng hòm thư trước.';
   if (!inboxOf(config)) return '⚠️ Hãy chọn kênh nhận thư (hoặc kênh admin) trước.';
-  return postOne(interaction, { ev: 'mail_panel_posted', tag: 'mail panel', what: 'bảng hòm thư', channelId: config.mailChannelId, post: () => postOrUpdateMailPanel(interaction.client, config) });
+  return postOne(interaction, { ev: 'mail_panel_posted', tag: 'mail panel', what: 'bảng hòm thư', channelId, post: () => postOrUpdateMailPanel(interaction.client, { ...config, mailChannelId: channelId }) });
 }
 
 // The persistent event management panel in the management channel (event channel, else the admin channel).

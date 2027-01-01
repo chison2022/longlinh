@@ -222,7 +222,7 @@ function buildListMessages(event, replies) {
   return chunks.map((c, i) => (i ? c.text : `${head}\n${c.text}`));
 }
 
-const esc = (text) => escapeMarkdown(defang(String(text))).replace(/[[\]]/g, '');
+const esc = (text) => escapeMarkdown(defang(String(text))).replace(/\[/g, '［').replace(/\]/g, '］'); // full-width: a real ] would break the [title](link)
 
 // One line per event of the manager view: category emoji, title, time, status, numbers (+ the shortfall of a minimum).
 function eventLine(event, counts) {
@@ -243,7 +243,7 @@ function buildEventsView({ events = [], counts = new Map(), selectedId = null, c
   const selected = events.find((e) => String(e._id) === String(selectedId)) || null;
   const lines = ['### 📅 Quản lý sự kiện'];
   if (note) lines.push(note);
-  if (!events.length) lines.push('_Chưa có sự kiện nào đang mở._', '-# Sự kiện mới: quản lý đăng bài ở kênh đăng bài sự kiện, bot tự mở báo danh ngay dưới bài.');
+  if (!events.length) lines.push('_Chưa có sự kiện nào đang mở._', '-# Tạo sự kiện: đăng bài ở kênh đăng bài sự kiện, bot tự mở báo danh.');
   else {
     lines.push(...events.slice(0, MAX_LISTED).map((e) => `• ${eventLine(e, countOf(e))}`));
     if (events.length > MAX_LISTED) lines.push(`… và ${events.length - MAX_LISTED} sự kiện nữa (chọn trong danh sách bên dưới)`);

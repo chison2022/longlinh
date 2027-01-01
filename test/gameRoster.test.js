@@ -157,11 +157,10 @@ describe('adm:game handlers', () => {
     assert.match(all, /➕ Mới vào \(1\): Mới Vào/);
     assert.match(all, /➖ Rời \(1\): Đã Rời/);
     assert.match(all, /🎖️ Đổi chức vụ \(1\): Kelo \(Học Việc → Bang Chúng\)/);
-    assert.match(all, /Khớp tên Discord: \*\*1\/3\*\*/);
+    assert.match(all, /Đã khớp: \*\*1\/3\*\*/);
     assert.match(all, /Chỉ Game/);
-    assert.match(all, /\(trong đó 0 ghép tay · 0 tự liên kết · 0 tên tự nhập\)/);
-    assert.match(all, /Tên Discord khác tên game \(2\)/);
-    assert.match(all, /Trên Discord nhưng không khớp ai trong game: \*\*1\*\*/);
+    assert.match(all, /Chưa khớp \(2\)/);
+    assert.match(all, /Người Discord chưa khớp: \*\*1\*\*/);
     assert.match(all, /Ban quản lý 0 · Bang Chúng 3 · Học việc 0/);
     assert.ok(embed.fields.length >= 3);
     assert.equal(r.files, undefined, 'the summary is the embed alone; the full list is one click away');
@@ -173,7 +172,7 @@ describe('adm:game handlers', () => {
     const { i, log } = interaction();
     await adminHandler.handle(i, ['adm', 'game']);
     const all = text(reply(log).embeds[0]);
-    assert.match(all, /🚪 Đã rời game nhưng còn trong Discord: \*\*1\*\* — Đã Rời ⇄ <@100000000000000002>/);
+    assert.match(all, /🚪 Rời game, còn trong Discord: \*\*1\*\* — Đã Rời ⇄ <@100000000000000002>/);
     const line = all.split('\\n').find((l) => l.includes('🚪')); // (JSON text: a newline is the two characters \n) the other names show up in the 'old pairs' line as usual
     assert.doesNotMatch(line, /Người Đi|Bot Cũ/);
   });

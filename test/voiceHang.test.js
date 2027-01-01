@@ -103,6 +103,15 @@ describe('🎧 in /setup', () => {
     assert.deepEqual(rows[1].components.map((b) => b.custom_id), ['setup:voiceclear', 'setup:main']);
     assert.match(v.content, /🔊 Bot đang ở/);
   });
+  it('right after a join / leave the screen shows no status line (the cached voice state is still the old one)', async () => {
+    const { setupView } = require('../src/bot/interactions/setup');
+    const { guild } = fakeGuild();
+    const interaction = { guild, guildId: G };
+    const sent = await setupView(interaction, on(), '🎧 Bot đang vào <#1>.', 'voicesent');
+    assert.doesNotMatch(sent.content, /Bot không ở kênh voice|Bot chưa vào kênh|Bot đang ở/);
+    assert.match(sent.content, /Treo voice/);
+    assert.match((await setupView(interaction, on(), null, 'voice')).content, /Bot chưa vào kênh|Bot đang ở|không ở kênh voice/);
+  });
   it('noteOf explains each result, and a saved channel with the feature off', () => {
     assert.match(voice.noteOf({ action: 'joined', channelId: VC }), /Bot đang vào/);
     assert.match(voice.noteOf({ action: 'blocked', channelId: VC, problem: 'x' }), /Chưa vào được .*: x/);

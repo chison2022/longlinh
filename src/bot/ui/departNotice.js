@@ -13,7 +13,7 @@ const ORANGE = 0xe67e22;
 const GREEN = 0x2ecc71;
 
 const TITLE = '### 🚪 Đã rời bang trong game nhưng còn trong Discord';
-const NOTE = '-# Có thể họ chỉ đổi tên trong game — kiểm tra trước khi kick. Bot không tự kick.';
+const NOTE = '-# Có thể chỉ đổi tên, kiểm tra trước khi kick.';
 const SOURCE_TEXT = { admin: 'admin', self: 'tự chọn', selfFree: 'tự nhập' };
 
 // A game name is user text: no markdown, and nothing that looks like a mention.
@@ -22,7 +22,7 @@ const safeName = (s) => safeText(s, NAME_MAX);
 const lineOf = (p) => `• <@${p.discordId}> — tên game **${safeName(p.gameName)}** (liên kết: ${SOURCE_TEXT[p.source] || SOURCE_TEXT.admin})`;
 
 const MAX_MERGE = 15;
-const MERGE_HELP = '-# Chọn ở menu 🔀 bên dưới những người ĐÚNG là cùng người: liên kết Discord (và ID game) chuyển sang tên trong danh sách. Ai không chắc thì bỏ qua, ghép tay ở 🎮 Thành viên game.';
+const MERGE_HELP = '-# Chọn ở menu 🔀 những ai ĐÚNG là cùng người (liên kết và ID game chuyển sang tên mới).';
 
 // maybe: [{ id, from, name }] people whose linked name is gone but a roster name nobody holds is very close to it.
 // -> the text of that section ('' without anybody).
@@ -30,7 +30,7 @@ function mergeText(maybe) {
   if (!maybe || !maybe.length) return '';
   const lines = maybe.slice(0, MAX_MERGE).map((p) => `• <@${p.id}> — **${safeName(p.from)}** → **${safeName(p.name)}**`);
   if (maybe.length > MAX_MERGE) lines.push(`… và ${maybe.length - MAX_MERGE} người nữa`);
-  return [`🔀 **Có thể chỉ khác tên** (${maybe.length}) — danh sách game có tên gần giống, chưa ai nhận:`, ...lines, MERGE_HELP].join('\n');
+  return [`🔀 **Có thể chỉ khác tên** (${maybe.length}) — tên gần giống, chưa ai nhận:`, ...lines, MERGE_HELP].join('\n');
 }
 
 // The "still registered" section of `joined` ids ('' without anybody).
@@ -38,7 +38,7 @@ function joinedText(joined, warTitle) {
   if (!joined || !joined.length) return '';
   const shown = joined.slice(0, MAX_LINES).map((id) => `<@${id}>`).join(', ');
   const rest = joined.length > MAX_LINES ? ` … +${joined.length - MAX_LINES}` : '';
-  return `⚠️ **Vẫn đang báo danh Tham gia**${warTitle ? ` trận ${safeName(warTitle)}` : ''} (${joined.length}): ${shown}${rest}\n-# Bấm 🗑️ Gỡ báo danh nếu họ thật sự đã rời bang.`;
+  return `⚠️ **Vẫn đang báo danh Tham gia**${warTitle ? ` trận ${safeName(warTitle)}` : ''} (${joined.length}): ${shown}${rest}\n-# Đã rời bang thật thì bấm 🗑️ Gỡ báo danh.`;
 }
 
 // The "registrations removed automatically" section of `removed` ids ('' without anybody).
@@ -46,7 +46,7 @@ function removedText(removed) {
   if (!removed || !removed.length) return '';
   const shown = removed.slice(0, MAX_LINES).map((id) => `<@${id}>`).join(', ');
   const rest = removed.length > MAX_LINES ? ` … +${removed.length - MAX_LINES}` : '';
-  return `🗑️ **Đã tự gỡ khỏi bang chiến đang mở** (${removed.length}): ${shown}${rest}\n-# Người đã rời bang không báo danh được nữa. Nếu là đổi tên, ghép lại tên mới rồi họ báo danh lại.`;
+  return `🗑️ **Đã tự gỡ khỏi bang chiến đang mở** (${removed.length}): ${shown}${rest}\n-# Nếu chỉ đổi tên: ghép tên mới rồi họ báo danh lại.`;
 }
 
 // departed: [{ discordId, gameName, source }]; importedAt: when the roster was imported; maybe: see mergeText; joined / warTitle: see

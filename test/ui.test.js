@@ -49,7 +49,7 @@ describe('buildWarMessage (Components V2)', () => {
     assert.ok(!v2.customIds.has(`war:st:${EID}:reserve`), 'no Dự bị button any more');
     assert.match(v2.text, /^### ⚔️ Bang chiến CN 20:00/);
     assert.match(v2.text, /\n🟢 Đang mở · chốt <t:\d+:t> <t:\d+:d> \(<t:\d+:R>\)/);
-    assert.match(v2.text, /-# Trước giờ chốt đổi Tham gia \/ Vắng thoải mái\./);
+    assert.match(v2.text, /-# Đổi được tới giờ chốt\./);
     assert.ok(v2.text.indexOf('🕗') < v2.text.indexOf('🟢'), 'the war time comes before the deadline');
   });
   it('time line: start + warDurationMinutes (default 60)', () => {
@@ -154,6 +154,7 @@ describe('buildWarMessage (Components V2)', () => {
   it('empty registrations show a placeholder; unknown status still renders', () => {
     const empty = assertV2Message(buildWarMessage(makeEvent(), [], CONFIG)).text;
     assert.match(empty, /✅ \*\*0\*\*\/\d+ đi · chưa ai đăng ký/);
+    assert.match(require('../src/bot/ui/eventCard').esc('[TEST] Giải đấu'), /［TEST］ Giải đấu/);
     assert.ok(!empty.includes('▱'), 'no all-empty progress bar');
     assert.match(empty, /-# Số người theo phái hiện ở đây khi có người đăng ký\./);
     assertV2Message(buildWarMessage(makeEvent({ status: 'weird' }), [], CONFIG));
@@ -291,7 +292,7 @@ describe('buildPanel (live V2 dashboard)', () => {
     const v2 = assertV2Message(buildPanel({ config: { features: { violations: true, draw: true } } }));
     assert.match(v2.text, /### 🏯 Bảng điều khiển/);
     assert.match(v2.text, /Chưa có bang chiến tuần này/);
-    assert.match(v2.text, /-# Chỉ quản lý dùng được các nút này\./);
+    assert.doesNotMatch(v2.text, /Chỉ quản lý/);
     assert.deepEqual(idsOf(v2), ['adm:create', 'adm:lock', 'tm:pub', 'adm:regexp', 'adm:unreg', 'adm:game', 'adm:report', 'adm:settings', 'adm:offcfg']);
     for (const gone of ['adm:export', 'adm:roster', 'adm:sheetsync']) assert.ok(!idsOf(v2).includes(gone), `${gone} left the dashboard`);
     assert.deepEqual(v2.json[0].components.filter((c) => c.type === 1).map((r) => r.components.map((b) => b.label)), [['⚔️ Tạo bang chiến', '🔒 Chốt', '📢 Công bố', '📋 Dữ liệu đăng ký'], ['👥 Chưa đăng ký', '🎮 Thành viên game', '📊 Báo cáo'], ['⚙️ Cài đặt', '🎚️ Ngưỡng']], 'rows of at most 4 buttons (the retired ⚖️ / 🎲 stay off even with an old config)');

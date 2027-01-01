@@ -22,7 +22,7 @@ function whenOf(date) {
 // linkGroups: [[discord id]] of the Tuyến Khiên groups among the joiners (joiners.linkGroupsOf).
 // -> the window.XEP_DOI_DATA object. Joiners keep their sign-up order; a class the guild no longer lists still gets an entry (grey).
 // Each member: { id, name, cls, role (the role's label, '' for "any"), wish? (the role key: the board's default task), note? }.
-function buildExportData({ war, joiners, classes = [], layout, needs = [], linkGroups = [] }) {
+function buildExportData({ war, joiners, classes = [], layout, needs = [], linkGroups = [], guildName = '' }) {
   const byName = new Map();
   for (const c of classes) byName.set(c.name, { tag: c.tag || c.name.slice(0, 2).toUpperCase(), color: c.color || '#999999', icon: c.icon || null });
   // id = the Discord id: stable across downloads, so a lineup saved in the browser still matches after someone joins or leaves
@@ -43,6 +43,7 @@ function buildExportData({ war, joiners, classes = [], layout, needs = [], linkG
   const groups = (linkGroups || []).map((g) => g.map(String).filter((id) => ids.has(id))).filter((g) => g.length >= 2);
   return {
     war: { id: String(war._id), title: war.title, when: whenOf(war.startAt) },
+    guildName,
     layout: { groups: layout.groupCount, parties: layout.partiesPerGroup, size: layout.partySize, needs },
     classes: out,
     members,

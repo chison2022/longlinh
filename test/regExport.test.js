@@ -51,6 +51,11 @@ describe('regExport data', () => {
     assert.equal(data.classes['Thiết Y'].icon, 'data:image/png;base64,AAAA');
   });
 
+  it('carries the guild name for the board title (no hard-coded guild)', () => {
+    assert.equal(buildExportData({ war: WAR, joiners: [joiner()], classes: CLASSES, layout: LAYOUT, guildName: 'Bang Thử' }).guildName, 'Bang Thử');
+    assert.doesNotMatch(require('fs').readFileSync(require('path').join(__dirname, '../assets/xep-doi/index.html'), 'utf8'), /Thiên Các/);
+  });
+
   it('Tuyến Khiên groups: as strings, only joiners, groups of 2 or more', () => {
     const joiners = ['1', '2', '3'].map((id) => joiner({ id, name: `N${id}` }));
     const data = buildExportData({ war: WAR, joiners, classes: CLASSES, layout: LAYOUT, linkGroups: [[1, '2', '99'], ['3', '98']] });

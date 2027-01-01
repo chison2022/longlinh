@@ -19,9 +19,9 @@ const { logEvent, ixCtx } = require('../../eventLog');
 const MAX_FILE_BYTES = 2 * 1024 * 1024;
 const DOWNLOAD_TIMEOUT_MS = 15000;
 const NAMES_SHOWN = 12;
-const NO_ROSTER = 'Chưa có danh sách thành viên game. Bấm **📤 Cập nhật danh sách** để tải file .json lên (file xuất từ 📥 Bảng thành viên, hoặc dựng từ video).';
+const NO_ROSTER = 'Chưa có danh sách game. Bấm **📤 Cập nhật danh sách** để gửi file .json.';
 const PAGE_FAILED = 'Không tạo được file bảng thành viên, hãy thử lại sau.';
-const PAGE_HOW_TO = 'Mở bằng Chrome hoặc Edge. Sửa xong bấm **📤 Xuất danh sách** trong trang rồi gửi file đó lên bằng **📤 Cập nhật danh sách**. Gửi xong, muốn sửa tiếp thì tải lại 📥 Bảng thành viên (file cũ hơn danh sách bot đang có sẽ bị từ chối).';
+const PAGE_HOW_TO = 'Mở bằng Chrome/Edge, sửa, bấm **📤 Xuất danh sách** rồi gửi lại bằng **📤 Cập nhật danh sách**.\n-# Sửa tiếp sau khi gửi thì tải bảng mới (file cũ bị từ chối).';
 
 // Two rows (a row holds 5 buttons at most).
 const buttons = () => [
@@ -84,9 +84,9 @@ function buildEmbed(data, config, styles) {
     .setColor(0x1e3a8a)
     .setDescription(
       [
-        `Cập nhật ${discordTs(new Date(roster.importedAt), 'f')} (${discordTs(new Date(roster.importedAt), 'R')})`,
-        `Nguồn: ${esc(clip(String(roster.source || '—'), 100))}${roster.importedBy && roster.importedBy !== 'script' ? ` · bởi <@${roster.importedBy}>` : ''}`,
-        `**${sum.total}** thành viên · ${rankLine(sum.byRank)}`,
+        `**${sum.total}** thành viên · cập nhật ${discordTs(new Date(roster.importedAt), 'R')}`,
+        rankLine(sum.byRank),
+        `-# ${esc(clip(String(roster.source || '—'), 100))}${roster.importedBy && roster.importedBy !== 'script' ? ` · <@${roster.importedBy}>` : ''}`,
       ].join('\n')
     );
   embed.addFields({
@@ -98,7 +98,7 @@ function buildEmbed(data, config, styles) {
     const lines = [];
     if (diff.added.length) lines.push(`➕ Mới vào (${diff.added.length}): ${list(diff.added.map((m) => esc(m.name)), 8, 300)}`);
     if (diff.removed.length) lines.push(`➖ Rời (${diff.removed.length}): ${list(diff.removed.map((m) => esc(m.name)), 8, 300)}`);
-    if (diff.renamed.length) lines.push(`✏️ Có thể đổi tên (đoán, ${diff.renamed.length}): ${list(diff.renamed.map((r) => `${esc(r.from.name)} → ${esc(r.to.name)}`), 5, 300)} — bấm **✏️ Đổi tên** để xác nhận`);
+    if (diff.renamed.length) lines.push(`✏️ Có thể đổi tên (đoán, ${diff.renamed.length}): ${list(diff.renamed.map((r) => `${esc(r.from.name)} → ${esc(r.to.name)}`), 5, 300)} — xác nhận ở **✏️ Đổi tên**`);
     const back = roster.members.filter((m) => m.returnedAt && new Date(m.returnedAt) >= new Date(prev.importedAt));
     if (back.length) lines.push(`🔁 Quay lại bang (${back.length}): ${list(back.map((m) => esc(m.name)), 8, 300)}`);
     if (diff.rankChanged.length) lines.push(`🎖️ Đổi chức vụ (${diff.rankChanged.length}): ${list(diff.rankChanged.map((r) => `${esc(r.name)} (${esc(r.from)} → ${esc(r.to)})`), 5, 300)}`);
@@ -108,16 +108,15 @@ function buildEmbed(data, config, styles) {
     });
   }
 
-  const counts = gameRoster.linkCounts(match);
-  const lines = [`✅ Khớp tên Discord: **${match.matched.length}/${sum.total}** (trong đó ${counts.admin} ghép tay · ${counts.self} tự liên kết · ${counts.free} tên tự nhập)`];
+  const lines = [`✅ Đã khớp: **${match.matched.length}/${sum.total}**`];
   const unlisted = match.unlisted || [];
-  if (unlisted.length) lines.push(`✍️ Tên tự nhập, không có trong danh sách game (${unlisted.length}): ${list(unlisted.map((s) => `${esc(s.gameName)} ⇄ <@${s.discordId}>`), 5, 400)}`);
-  if (match.gameOnly.length) lines.push(`🔤 Tên Discord khác tên game (${match.gameOnly.length}): ${list(match.gameOnly.map((m) => esc(m.name)), 10, 600)}`);
-  lines.push(`💬 Trên Discord nhưng không khớp ai trong game: **${match.discordOnly.length}**`);
-  if (data.departed && data.departed.length) lines.push(`🚪 Đã rời game nhưng còn trong Discord: **${data.departed.length}** — ${list(data.departed.map((d) => `${esc(d.gameName)} ⇄ <@${d.discordId}>`), 5, 400)}`);
-  if (match.stale.length) lines.push(`⚠️ Ghép tên cũ, game không còn tên này (${match.stale.length}): ${list(match.stale.map((s) => `${esc(s.gameName)} ⇄ <@${s.discordId}>`), 5, 400)}`);
-  if (match.uncached.length) lines.push(`⏳ Đã ghép nhưng chưa thấy trong cache (${match.uncached.length}): ${list(match.uncached.map((s) => `${esc(s.gameName)} ⇄ <@${s.discordId}>`), 5, 400)}`);
-  if (match.gameOnly.length || match.discordOnly.length) lines.push('-# Bấm 🔗 Ghép tên để ghép tay những người đổi tên khác nhau.');
+  if (unlisted.length) lines.push(`✍️ Tên tự nhập, ngoài danh sách (${unlisted.length}): ${list(unlisted.map((s) => `${esc(s.gameName)} ⇄ <@${s.discordId}>`), 5, 400)}`);
+  if (match.gameOnly.length) lines.push(`🔤 Chưa khớp (${match.gameOnly.length}): ${list(match.gameOnly.map((m) => esc(m.name)), 10, 600)}`);
+  lines.push(`💬 Người Discord chưa khớp: **${match.discordOnly.length}**`);
+  if (data.departed && data.departed.length) lines.push(`🚪 Rời game, còn trong Discord: **${data.departed.length}** — ${list(data.departed.map((d) => `${esc(d.gameName)} ⇄ <@${d.discordId}>`), 5, 400)}`);
+  if (match.stale.length) lines.push(`⚠️ Tên đã ghép không còn trong game (${match.stale.length}): ${list(match.stale.map((s) => `${esc(s.gameName)} ⇄ <@${s.discordId}>`), 5, 400)}`);
+  if (match.uncached.length) lines.push(`⏳ Đã ghép, bot chưa thấy (${match.uncached.length}): ${list(match.uncached.map((s) => `${esc(s.gameName)} ⇄ <@${s.discordId}>`), 5, 400)}`);
+  if (match.gameOnly.length || match.discordOnly.length) lines.push('-# 🔗 Ghép tên để khớp tay.');
   embed.addFields({ name: 'Đối chiếu Discord', value: clip(lines.join('\n')) });
   return embed;
 }
@@ -283,7 +282,7 @@ async function onAddSubmit(interaction, config) {
   logEvent('roster', 'manual_add', { ...ixCtx(interaction), ok: true });
   invalidateGameNames(interaction.guildId);
   schedulePanelRefresh(interaction.client, interaction.guildId);
-  return interaction.editReply(await buildView(interaction, config, `✅ Đã thêm **${esc(r.member.name)}** (${esc(r.member.className)} · ${esc(r.member.rank)}) vào danh sách game. Người này chọn được tên ở bảng 🎮 và ở cổng vào ngay; lần cập nhật danh sách sau sẽ thay bằng dữ liệu thật.`));
+  return interaction.editReply(await buildView(interaction, config, `✅ Đã thêm **${esc(r.member.name)}** (${esc(r.member.className)} · ${esc(r.member.rank)}) vào danh sách game, chọn được ngay ở 🎮 và cổng vào.\n-# Lần cập nhật danh sách sau sẽ ghi đè.`));
 }
 
 // adm:gameuid (opens the form) / adm:gameuidModal: a manager sets or removes the in-game ID of a character (see gameRosterService.setGameUid).

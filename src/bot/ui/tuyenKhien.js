@@ -28,13 +28,13 @@ function buildTkPanel({ eid, me, members, nameOf, notes = [], nonce = null }) {
   const lines = [
     ...notes,
     `${TK_MARK} Nhóm Tuyến Khiên · nhóm của bạn: ${mates.length ? names(mates, nameOf) : 'chỉ mình bạn'}`,
-    '① Chọn tối đa 5 người đã có Nhất Tuyến Khiên với bạn (hảo cảm ≥3000)',
-    '② Nếu bạn đang trang bị nội tại Nhất Tuyến Khiên → bấm 🛡️',
+    'Chọn người đã có Nhất Tuyến Khiên với bạn (tối đa 5, hảo cảm ≥3000).',
+    'Đang trang bị nội tại thì bấm 🛡️.',
   ];
   if (mates.length + 1 > defaults.partySize) lines.push(`⚠️ Nhóm có ${mates.length + 1} người, nhiều hơn 1 PT (${defaults.partySize}) — chỉ ${defaults.partySize} người cùng PT hưởng được.`);
   if (theyDeclared.length) lines.push(`📩 Đã khai bạn: ${names(theyDeclared, nameOf)} (bỏ chọn họ ở menu để gỡ liên kết)`);
   if (neighbors.length > MAX_LINKS) lines.push(`ℹ️ Menu chỉ hiện ${MAX_LINKS} người đầu; "Bỏ hết liên kết" gỡ tất cả.`);
-  lines.push('-# Bỏ chọn ai thì liên kết với người đó bị gỡ cả hai phía.');
+  lines.push('-# Bỏ chọn ai = gỡ liên kết hai chiều.');
 
   const pick = new UserSelectMenuBuilder().setCustomId(`war:tkpick:${eid}${nonce ? `:${nonce}` : ''}`).setPlaceholder('Chọn người (tối đa 5)…').setMinValues(0).setMaxValues(MAX_LINKS);
   if (shown.length) pick.setDefaultUsers(shown);

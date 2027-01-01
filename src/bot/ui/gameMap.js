@@ -5,7 +5,6 @@
 // The member menu of step b) is a StringSelect adm:gmapu:<index>:<ver> (value = Discord id); the search is a UserSelect with the same id.
 const { ActionRowBuilder, ButtonBuilder, ButtonStyle, StringSelectMenuBuilder, UserSelectMenuBuilder, escapeMarkdown } = require('discord.js');
 const { truncate } = require('./common');
-const { linkCounts } = require('../../services/gameRosterService');
 
 const PAGE_SIZE = 25; // options of a Discord select
 const NAME_HALF = 44; // each side of "game ⇄ discord" in an option label (the label limit is 100)
@@ -44,7 +43,7 @@ function buildMapView({ roster, match, suggestions = [], mappings = new Map(), n
     }
     const pages = Math.ceil(candidates.length / PAGE_SIZE);
     const mp = clampPage(mpage, pages);
-    lines.push(`Chọn người Discord của nhân vật **${escapeMarkdown(truncate(name, 100))}** (chưa khớp ${candidates.length} người, giống tên nhất xếp trước${pages > 1 ? `, trang ${mp + 1}/${pages}` : ''}):`);
+    lines.push(`Chọn người Discord của nhân vật **${escapeMarkdown(truncate(name, 100))}** (${candidates.length} người chưa khớp${pages > 1 ? `, trang ${mp + 1}/${pages}` : ''}):`);
     rows.push(
       new ActionRowBuilder().addComponents(
         new StringSelectMenuBuilder()
@@ -67,13 +66,14 @@ function buildMapView({ roster, match, suggestions = [], mappings = new Map(), n
     return { content: truncate(lines.join('\n'), 2000), components: rows, allowedMentions: { parse: [] } };
   }
 
-  const counts = linkCounts(match);
-  lines.push(`Chưa khớp: **${match.gameOnly.length}** tên game · **${match.discordOnly.length}** người Discord không khớp ai · ghép tay: **${counts.admin}** · tự liên kết: **${counts.self}** · tên tự nhập: **${counts.free}**`);
-  if (!match.gameOnly.length) lines.push('🎉 Mọi tên trong game đã khớp một người Discord.');
+  lines.push(`Còn lại: **${match.gameOnly.length}** tên game · **${match.discordOnly.length}** người Discord`);
+  const marks = ['①', '②', '③'];
+  let step = 0; // numbered by what is actually shown
+  if (!match.gameOnly.length) lines.push('🎉 Đã khớp hết tên trong game.');
 
   const indexOf = new Map(roster.map((g, i) => [g, i]));
   if (suggestions.length) {
-    lines.push('① **Gợi ý**: chọn các cặp đúng rồi bấm ra ngoài menu để lưu.');
+    lines.push(`${marks[step++]} **Gợi ý**: chọn cặp đúng, bấm ra ngoài để lưu.`);
     rows.push(
       new ActionRowBuilder().addComponents(
         new StringSelectMenuBuilder()
@@ -96,7 +96,7 @@ function buildMapView({ roster, match, suggestions = [], mappings = new Map(), n
   const p = clampPage(page, pages);
   const onPage = match.gameOnly.slice(p * PAGE_SIZE, (p + 1) * PAGE_SIZE);
   if (onPage.length) {
-    lines.push(`② **Tự chọn**: chọn tên game${pages > 1 ? ` (trang ${p + 1}/${pages})` : ''}, rồi chọn người Discord.`);
+    lines.push(`${marks[step++]} **Tự chọn**: tên game${pages > 1 ? ` (trang ${p + 1}/${pages})` : ''}, rồi người Discord.`);
     rows.push(
       new ActionRowBuilder().addComponents(
         new StringSelectMenuBuilder()
@@ -130,7 +130,7 @@ function buildMapView({ roster, match, suggestions = [], mappings = new Map(), n
     .sort(([a], [b]) => Number(staleIds.has(b)) - Number(staleIds.has(a)))
     .slice(0, PAGE_SIZE);
   if (pairs.length) {
-    lines.push(`③ **Gỡ ghép**: ${mappings.size} cặp đã ghép${mappings.size > pairs.length ? ` (menu hiện ${pairs.length} cặp đầu, cặp cũ rồi cặp thành viên tự liên kết xếp trước)` : ''}${staleIds.size ? `, ${staleIds.size} cặp cũ (tên game không còn trong danh sách)` : ''}${unseenIds.size ? `, ${unseenIds.size} người chưa thấy trong cache` : ''}.`);
+    lines.push(`${marks[step++]} **Gỡ ghép**: ${mappings.size} cặp đã ghép${mappings.size > pairs.length ? ` (hiện ${pairs.length} cặp đầu)` : ''}${staleIds.size ? `, ${staleIds.size} cặp cũ (tên game không còn trong danh sách)` : ''}${unseenIds.size ? `, ${unseenIds.size} người chưa thấy trong cache` : ''}.`);
     rows.push(
       new ActionRowBuilder().addComponents(
         new StringSelectMenuBuilder()
