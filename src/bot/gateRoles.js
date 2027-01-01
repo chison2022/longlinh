@@ -1,11 +1,9 @@
 // Role work of the new-member gate: which role is which, whether the bot may hand it out, and the /setup health lines.
 // The bot never edits channel permissions: the owner hides the channels by hand (docs/LUONG-BOT.md, "Cổng vào").
 const { PermissionFlagsBits } = require('discord.js');
-const { normalizeName, classId } = require('../services/registrationService');
-const { plainClass, chipColor } = require('../services/lineupStyle');
 const { missingPermissions } = require('./ui/panel');
 
-const KIND_LABEL = { member: 'Thành viên', class: 'phái', stranger: 'Người lạ', guest: 'Khách' };
+const KIND_LABEL = { member: 'Thành viên', stranger: 'Người lạ', guest: 'Khách' };
 const PROBLEM_TEXT = {
   missing: 'role không còn trong server',
   managed: 'là role của bot / tích hợp, không gán được',
@@ -42,17 +40,6 @@ const PRIVILEGED = [
 
 const rolesOf = (guild) => (guild && guild.roles && guild.roles.cache) || new Map();
 
-// The guild role whose name is the class (same comparison as classFromRoles: normalizeName(role) == classId(class)); null when none.
-function findClassRole(guild, className) {
-  const id = classId(className);
-  if (!id) return null;
-  for (const role of rolesOf(guild).values()) {
-    if (role.id === guild.id || role.managed) continue;
-    if (normalizeName(role.name) === id) return role;
-  }
-  return null;
-}
-
 // null when the bot may create roles in `guild`, else 'no_bot' | 'no_manage_roles'.
 function createProblem(guild) {
   const me = guild && guild.members && guild.members.me;
@@ -73,32 +60,7 @@ async function createPlainRole(guild, { name, color }, reason) {
   }
 }
 
-// ⚡ Cài nhanh: a role for every class that has none (same match as findClassRole), named like the class without its emoji,
-// coloured like its lineup chip (createPlainRole). Runs one guild at a time (a second press while it runs gets problem 'busy').
-// -> { problem: null | 'busy' | 'no_bot' | 'no_manage_roles', created: [name], failed: [{ name, error }] }
-const creating = new Set();
-async function createClassRoles(guild, classes, reason) {
-  const problem = createProblem(guild);
-  if (problem) return { problem, created: [], failed: [] };
-  if (creating.has(guild.id)) return { problem: 'busy', created: [], failed: [] };
-  creating.add(guild.id);
-  const created = [];
-  const failed = [];
-  try {
-    for (const [i, c] of (classes || []).entries()) {
-      if (findClassRole(guild, c)) continue; // also skips a second class whose plain name matches a role made a moment ago
-      const name = plainClass(c).slice(0, 100);
-      const res = await createPlainRole(guild, { name, color: chipColor(i) }, reason);
-      if (res.role) created.push(name);
-      else failed.push({ name, error: res.error || res.problem });
-    }
-  } finally {
-    creating.delete(guild.id);
-  }
-  return { problem: null, created, failed };
-}
-
-// Why a class role must not be handed out, or null. Needs the config for the admin roles.
+// Why a role anybody can get must not be handed out, or null. Needs the config for the admin roles.
 function unsafeRole(guild, roleId, config) {
   if (!roleId) return null;
   if (guild && roleId === guild.id) return 'everyone';
@@ -109,8 +71,8 @@ function unsafeRole(guild, roleId, config) {
   return null;
 }
 
-// null when the bot can hand out this role, else a key of PROBLEM_TEXT. With a config and kind 'class' the role must also be safe to
-// hand out (unsafeRole); without them only the bot-side checks run.
+// null when the bot can hand out this role, else a key of PROBLEM_TEXT. With a config, the stranger and guest roles must also be safe
+// to hand out (unsafeRole); without it only the bot-side checks run.
 function roleProblem(guild, roleId, config = null, kind = null) {
   const me = guild && guild.members && guild.members.me;
   if (!me) return 'no_bot';
@@ -118,7 +80,7 @@ function roleProblem(guild, roleId, config = null, kind = null) {
   const role = rolesOf(guild).get(roleId);
   if (!role) return 'missing';
   if (role.managed) return 'managed';
-  if (config && (kind === 'class' || kind === 'stranger' || kind === 'guest')) {
+  if (config && (kind === 'stranger' || kind === 'guest')) {
     const unsafe = unsafeRole(guild, roleId, config);
     if (unsafe) return unsafe;
   }
@@ -129,8 +91,7 @@ function roleProblem(guild, roleId, config = null, kind = null) {
   return null;
 }
 
-// entries [{ kind, id, name? }] -> the ones the bot cannot manage: [{ kind, id, name?, problem }]. Pass `config` to also refuse unsafe
-// class roles.
+// entries [{ kind, id }] -> the ones the bot cannot manage: [{ kind, id, problem }]. Pass `config` to also refuse unsafe roles.
 function checkRoles(guild, entries, config = null) {
   const out = [];
   for (const e of entries) {
@@ -141,18 +102,8 @@ function checkRoles(guild, entries, config = null) {
   return out;
 }
 
-const roleLabel = (f) => `${KIND_LABEL[f.kind] || f.kind}${f.kind === 'class' && f.name ? ` ${plainClass(f.name)}` : ''}`;
+const roleLabel = (f) => KIND_LABEL[f.kind] || f.kind;
 const failureLine = (f) => `• Role **${roleLabel(f)}** <@&${f.id}>: ${PROBLEM_TEXT[f.problem] || f.problem}`;
-
-// The class roles the bot may assign: [{ kind: 'class', id, name }] for every configured class that has a role.
-function classRoleEntries(guild, config) {
-  const out = [];
-  for (const c of config.classes || []) {
-    const role = findClassRole(guild, c);
-    if (role) out.push({ kind: 'class', id: role.id, name: c });
-  }
-  return out;
-}
 
 const OWNER_REMINDER = 'Ẩn các kênh khác với @everyone (chỉ kênh cổng vào cho xem); role thành viên xem các kênh còn lại.';
 
@@ -174,9 +125,6 @@ function gateHealth(config, guild) {
     const problem = me ? roleProblem(guild, config.memberRoleId, config, 'member') : null;
     if (problem && problem !== 'no_manage_roles') lines.push({ ok: false, text: `Role **Thành viên** <@&${config.memberRoleId}>: ${PROBLEM_TEXT[problem]}.` });
     else lines.push({ ok: true, text: `Role **Thành viên**: <@&${config.memberRoleId}>` });
-  }
-  if (me && me.permissions && me.permissions.has(PermissionFlagsBits.ManageRoles)) {
-    for (const f of checkRoles(guild, classRoleEntries(guild, config), config)) lines.push({ ok: false, text: `Role phái **${plainClass(f.name)}** <@&${f.id}>: ${PROBLEM_TEXT[f.problem]}.` });
   }
 
   if (config.strangerRoleId) {
@@ -213,4 +161,4 @@ function gateHealth(config, guild) {
   return lines;
 }
 
-module.exports = { PRIVILEGED, unsafeRole, KIND_LABEL, PROBLEM_TEXT, findClassRole, createClassRoles, createPlainRole, roleProblem, checkRoles, failureLine, gateHealth, roleLabel };
+module.exports = { PRIVILEGED, unsafeRole, KIND_LABEL, PROBLEM_TEXT, createPlainRole, roleProblem, checkRoles, failureLine, gateHealth, roleLabel };

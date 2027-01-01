@@ -15,7 +15,7 @@ const OPEN_PING_RE = /\s*\+\s*tag\s*$/i;
 // ---------- pure ----------
 
 // Current config -> prefill strings for the settings modal. Classes show as "<plain name> :emoji:" (modal inputs cannot
-// render custom emojis): the stored override, else the server emoji auto-matching picks (`styles` = Map from
+// render custom emojis): the stored override, else the emoji auto-matching picks (`styles` = Map from
 // resolveClassStyles), else just the name.
 function formatSettings(config, styles) {
   const s = config.schedule;
@@ -37,7 +37,7 @@ function formatSettings(config, styles) {
 
 // Raw modal strings -> { value } or { error }.
 // value.schedule is partial: openDay/openTime are omitted when auto-open is turned off.
-// `autoEmoji(classList)` -> Map<className, name|null> of the server emoji auto-matching picks: a :token: equal to it is NOT
+// `autoEmoji(classList)` -> Map<className, name|null> of the emoji auto-matching picks: a :token: equal to it is NOT
 // stored as an override (auto-matching stays the default) - unless it equals the override already stored for that class
 // (`prevEmojis` = config.classEmojis): a deliberate choice is preserved. Anything else is an explicit override.
 function parseSettings({ classes, groupCount, war, open, timing }, { autoEmoji, prevEmojis = [] } = {}) {

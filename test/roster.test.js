@@ -14,6 +14,8 @@ let config;
 let regs = [];
 guildConfigService.getConfigOrDefault = async () => config;
 registrationService.listRegistrations = async () => regs;
+// the saved classes the "chưa đăng ký" handler reads: member n has CLASSES[(n - 1) % 3]
+require('../src/services/members').listMembers = async () => Array.from({ length: 200 }, (_, k) => ({ discordId: sid(k + 1), className: CLASSES[k % 3] }));
 
 const { liveName, namesFor, withNames, liveRegs } = require('../src/bot/liveNames');
 const roster = require('../src/services/rosterService');
@@ -66,7 +68,10 @@ describe('liveName', () => {
 describe('unregistered grouping', () => {
   const infos = (list) => list.map(roster.memberInfo);
   const cfg = { memberRoleId: MEMBER_ROLE, classes: CLASSES };
-  it('filters bots / no member role / registered, groups by class from roles, unknown last', () => {
+  // the class each fixture member saved in the bot: the name given with cls()
+  const saved = (list) => new Map(list.flatMap((m) => m.roleNames.filter((n) => n !== MEMBER.name).map((n) => [m.id, n])));
+  const group = (list, ids, config) => roster.groupUnregistered(list, ids, config, saved(list));
+  it('filters bots / no member role / registered, groups by saved class, unknown last', () => {
     const list = infos([
       fakeMember(1, { roles: [MEMBER, cls('Tố Vấn')], name: 'Bình' }),
       fakeMember(2, { roles: [MEMBER, cls('Tố Vấn')], name: 'An' }),
@@ -75,19 +80,25 @@ describe('unregistered grouping', () => {
       fakeMember(5, { roles: [cls('Thiết Y')], name: 'Không role member' }),
       fakeMember(6, { roles: [MEMBER], bot: true, name: 'Bot' }),
     ]);
-    const g = roster.groupUnregistered(list, new Set([sid(4)]), cfg);
+    const g = group(list, new Set([sid(4)]), cfg);
     assert.equal(g.total, 3);
-    assert.deepEqual(g.groups.map((x) => [x.label, x.names]), [['Tố Vấn', ['An', 'Bình']], ['Chưa có role phái', ['Không phái']]]);
+    assert.deepEqual(g.groups.map((x) => [x.label, x.names]), [['Tố Vấn', ['An', 'Bình']], ['Chưa chọn phái', ['Không phái']]]);
+  });
+  it('a saved old spelling counts for its class; a class the settings no longer have is "chưa chọn"; class roles are ignored', () => {
+    const list = infos([fakeMember(1, { roles: [MEMBER, cls('Huyết Hà')], name: 'Cũ' }), fakeMember(2, { roles: [MEMBER], name: 'Bỏ' })]);
+    const g = roster.groupUnregistered(list, [], cfg, new Map([[sid(1), '🛡️ Thiết Y'], [sid(2), 'Phái Đã Xoá']]));
+    assert.deepEqual(g.groups.map((x) => [x.label, x.names]), [['Thiết Y', ['Cũ']], ['Chưa chọn phái', ['Bỏ']]]);
+    assert.equal(roster.groupUnregistered(list, [], cfg).groups[0].label, 'Chưa chọn phái');
   });
   it('without memberRoleId every non-bot counts', () => {
-    const g = roster.groupUnregistered(infos([fakeMember(1), fakeMember(2, { bot: true })]), [], { classes: CLASSES });
+    const g = group(infos([fakeMember(1), fakeMember(2, { bot: true })]), [], { classes: CLASSES });
     assert.equal(g.total, 1);
   });
   const EV = { _id: EID, title: 'Bang chiến T7', status: 'open', deadlineAt: new Date('2026-10-10T11:00:00Z') };
   const peopleOf = (n, name = (k) => `Người ${k}`) => infos(Array.from({ length: n }, (_, k) => fakeMember(k + 1, { roles: [MEMBER, cls(CLASSES[k % 3])], name: name(k + 1) })));
   const ids = (a) => new Set(a.map((n) => sid(n)));
   it('no roster: ONE block "CHƯA ĐĂNG KÝ", Tố Vấn / Thiết Y lines first, valid V2', () => {
-    const g = roster.groupUnregistered(peopleOf(6), [], cfg); // classes cycle Thiết Y, Tố Vấn, Huyết Hà
+    const g = group(peopleOf(6), [], cfg); // classes cycle Thiết Y, Tố Vấn, Huyết Hà
     const v = assertV2Message(buildUnregView(EV, g, { memberRoleId: MEMBER_ROLE, trackedCount: 6 }));
     assert.match(v.texts[0], /^### 👥 Chưa đăng ký · Bang chiến T7 · chốt <t:\d+:t> \(<t:\d+:R>\)\n\*\*6\*\* người có role <@&role-member> chưa bấm Tham gia\/Vắng\.$/);
     assert.equal(v.texts.length, 2);
@@ -99,7 +110,7 @@ describe('unregistered grouping', () => {
     assert.doesNotMatch(v.text, /ĐANG Ở BANG/);
   });
   it('with a roster: green block (in game, game name in parentheses only when different) then grey block', () => {
-    const g = roster.groupUnregistered(infos([
+    const g = group(infos([
       fakeMember(1, { roles: [MEMBER, cls('Thiết Y')], name: 'Nhi' }),
       fakeMember(2, { roles: [MEMBER, cls('Tố Vấn')], name: 'Lan' }),
       fakeMember(3, { roles: [MEMBER, cls('Huyết Hà')], name: 'Hà' }),
@@ -114,7 +125,7 @@ describe('unregistered grouping', () => {
     assert.match(lines[0], /Tố Vấn: Lan$/); // game name "lan" equals the Discord name (case folded): no parentheses
     assert.match(lines[1], /Thiết Y: Nhi \(Bánh Bao\)$/);
     assert.match(lines[2], /Huyết Hà: Hà$/);
-    assert.match(lines[3], /^❔ Chưa có role phái: Lạ \(Ai Đó\)$/);
+    assert.match(lines[3], /^❔ Chưa chọn phái: Lạ \(Ai Đó\)$/);
     assert.equal(grey.split('\n').slice(0, 2).join('\n'), '**❔ CHƯA BIẾT LÀ AI TRONG GAME (1)**\n-# Tên Discord không khớp ai trong bang → cần ghép tên, hoặc đã rời bang.');
     assert.match(grey.split('\n')[2], /Huyết Hà: Xa$/);
     assert.deepEqual(v.buttons.map((b) => [b.custom_id, b.label]), [
@@ -125,7 +136,7 @@ describe('unregistered grouping', () => {
     ]);
   });
   it('roster but nobody in game: no "ở bang" button; closed event disables the ping button', () => {
-    const g = roster.groupUnregistered(peopleOf(3), [], cfg);
+    const g = group(peopleOf(3), [], cfg);
     const v = assertV2Message(buildUnregView({ ...EV, status: 'locked' }, g, { inGame: new Set(), memberRoleId: MEMBER_ROLE, trackedCount: 3 }));
     assert.deepEqual(v.buttons.map((b) => b.custom_id), [`adm:unregping:${EID}`, 'adm:gmap', 'adm:unreg:r']);
     assert.equal(v.buttons[0].disabled, true);
@@ -143,7 +154,7 @@ describe('unregistered grouping', () => {
     assert.doesNotMatch(part.text, /Mọi thành viên đã đăng ký|Role thành viên chưa có ai/);
   });
   it('900 people: every line is cut with "… +k người", text <= 4000, components <= 40', () => {
-    const g = roster.groupUnregistered(peopleOf(900, (k) => `Nguyễn Văn Người Chơi ${k}`), [], cfg);
+    const g = group(peopleOf(900, (k) => `Nguyễn Văn Người Chơi ${k}`), [], cfg);
     const half = ids(Array.from({ length: 450 }, (_, k) => k + 1));
     for (const inGame of [null, half]) {
       const v = assertV2Message(buildUnregView(EV, g, { inGame, gameNames: new Map(), memberRoleId: MEMBER_ROLE, trackedCount: 900 }));
@@ -153,7 +164,7 @@ describe('unregistered grouping', () => {
     }
   });
   it('confirm step states who is pinged: "in" = only block 1, "all" = both; ids keep the :g suffix only for "in"', () => {
-    const g = roster.groupUnregistered(peopleOf(5), [], cfg);
+    const g = group(peopleOf(5), [], cfg);
     const inGame = ids([1, 2]);
     const a = assertV2Message(buildUnregView(EV, g, { inGame, confirm: 'in', trackedCount: 5 }));
     assert.match(a.texts[0], /^📣 Nhắc \*\*2\*\* người đang ở bang/);

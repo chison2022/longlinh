@@ -14,7 +14,7 @@ const { isOn } = require('../../services/features');
 const { canonicalClass, saveMemberClass } = require('../../services/registrationService');
 const { isAdmin, memberRoleIds } = require('../permissions');
 const { availability, nameOf } = require('./gameName');
-const { findClassRole, unsafeRole, checkRoles, failureLine, roleLabel, roleProblem, PROBLEM_TEXT } = require('../gateRoles');
+const { checkRoles, failureLine, roleLabel, roleProblem, PROBLEM_TEXT } = require('../gateRoles');
 const { discordTs } = require('../../utils/time');
 const { stylesOf, styleOf, editReplyWithEmojiFallback } = require('../classStyle');
 const { invalidateGameNames } = require('../gameNames');
@@ -527,7 +527,7 @@ async function dmMember(member, text) {
 // Shared by the manager's ✅ and the bot's auto-approval on send (by = 'auto'). Nothing is changed when it returns { alert }.
 // The applicant's game ID is given to the character BEFORE anything is decided or any role is given, in one transaction with the status
 // change: a clash (held by another character, even a departed one, or a different ID already on this one) approves nothing.
-// -> { alert } (still pending) | { uidClash: text } (still pending, the caller cancels it) | { gone: true } (member left) | { lost: true } (somebody else decided) | { notes, classRole }
+// -> { alert } (still pending) | { uidClash: text } (still pending, the caller cancels it) | { gone: true } (member left) | { lost: true } (somebody else decided) | { notes }
 async function grantMembership(interaction, request, config, by) {
   const guild = interaction.guild;
   if (!config.memberRoleId) return { alert: '• Chưa chọn role thành viên trong /setup.' };
@@ -542,15 +542,7 @@ async function grantMembership(interaction, request, config, by) {
   if (holder) return { alert: `• Tên game **${ui.safe(request.gameName, 40)}** đang do <@${holder.id}> giữ. Từ chối, hoặc gỡ ghép của người kia rồi duyệt lại.` };
 
   // 2. every role must be manageable BEFORE anything is saved
-  let classRole = findClassRole(guild, request.className);
-  let classSkipped = null; // a role named like the class that must NOT be handed out
-  const classUnsafe = classRole ? unsafeRole(guild, classRole.id, config, 'class') : null;
-  if (classUnsafe) {
-    logEvent('gate', 'unsafe_role', { ...ixCtx(interaction), kind: 'class', role: classRole.id, problem: classUnsafe, lvl: 'warn' });
-    classSkipped = classRole;
-    classRole = null;
-  }
-  const plan = rolePlan(member, [{ kind: 'member', id: config.memberRoleId }, ...(classRole ? [{ kind: 'class', id: classRole.id, name: request.className }] : [])]);
+  const plan = rolePlan(member, [{ kind: 'member', id: config.memberRoleId }]);
   const bad = checkRoles(guild, plan, config);
   if (bad.length) {
     bad.forEach((f) => roleFailed(interaction, { kind: f.kind, role: f.id, action: 'approve', problem: f.problem }));
@@ -584,8 +576,6 @@ async function grantMembership(interaction, request, config, by) {
     await undoUid();
     notes.push('⚠️ ID game chưa lưu vì chưa liên kết nhân vật: sau khi ghép tên thì nhập ở 🎮 Thành viên game → 🆔 ID game.');
   };
-  if (classSkipped) notes.push(`⚠️ Role phái **${ui.safe(plainClass(request.className) || request.className, 40)}** <@&${classSkipped.id}> có quyền quản lý hoặc là role quản lý nên bot KHÔNG gán: gán tay nếu đúng ý.`);
-  else if (!classRole) notes.push(`ℹ️ Không có role nào tên phái **${ui.safe(plainClass(request.className) || request.className, 40)}** nên chưa gán role phái.`);
   const strangerNote = await dropStranger(member, config);
   if (strangerNote) notes.push(strangerNote);
   const guestNote = await dropGuest(member, config);
@@ -633,8 +623,8 @@ async function grantMembership(interaction, request, config, by) {
     notes.push('ℹ️ Không nhắn riêng được, bot đã báo trong kênh cổng vào.');
     await publicLine(interaction, config, request.discordId);
   }
-  logEvent('gate', 'approve', { ...ixCtx(interaction), member: request.discordId, by, auto: by === 'auto', rid: String(request._id), dm: dm === true, classRole: Boolean(classRole) });
-  return { notes, classRole };
+  logEvent('gate', 'approve', { ...ixCtx(interaction), member: request.discordId, by, auto: by === 'auto', rid: String(request._id), dm: dm === true });
+  return { notes };
 }
 
 // ✅ on a request whose ID clashes: nothing is approved, the request is cancelled (no cooldown) and the member is told to apply again.
@@ -671,7 +661,7 @@ async function onApprove(interaction, id) {
   return interaction.editReply(ui.buildDecidedCard({ texts: messageTexts(interaction.message), kind: 'approved', by: interaction.user.id, notes: r.notes }));
 }
 
-// ↩️ Thu hồi (after the reason modal): approved -> revoked, the member and class roles the gate gives are removed, the member is told (with a reason).
+// ↩️ Thu hồi (after the reason modal): approved -> revoked, the member role the gate gives is removed, the member is told (with a reason).
 async function onRevoke(interaction, id) {
   const request = await gateService.getRequest(id, interaction.guildId);
   if (!request) return interaction.followUp(eph('Không tìm thấy yêu cầu này.'));
@@ -683,8 +673,7 @@ async function onRevoke(interaction, id) {
   const notes = [];
   const member = await fetchMember(interaction.guild, request.discordId);
   if (member) {
-    const classRole = findClassRole(interaction.guild, request.className);
-    const remove = [config.memberRoleId, classRole && !unsafeRole(interaction.guild, classRole.id, config, 'class') ? classRole.id : null].filter((rid) => rid && holds(member, rid));
+    const remove = [config.memberRoleId].filter((rid) => rid && holds(member, rid));
     try {
       if (remove.length) await member.roles.remove(remove, `Gate: thu hồi bởi ${interaction.user.id}`);
     } catch (err) {

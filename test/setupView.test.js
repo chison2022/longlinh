@@ -7,19 +7,8 @@ const { defaultConfig } = require('../src/services/guildConfigService');
 
 const base = (over = {}) => ({ ...defaultConfig('G'), announceChannelId: 'c1', adminChannelId: 'c2', ...over });
 
-describe('/setup main view: class roles, war schedule, dashboard', () => {
+describe('/setup main view: war schedule, dashboard', () => {
   afterEach(() => mock.restoreAll());
-
-  it('says which classes have no Discord role of the same name, or that all do; a warning only when the gate hands out class roles', () => {
-    const info = buildSetupView(base(), null, { classRoles: { total: 7, missing: ['Long Ngâm', 'Cửu Linh'] } }).content;
-    assert.match(info, /^ℹ️ Role phái: 5\/7 \(thiếu: Long Ngâm, Cửu Linh\)\. Bấm ⚡ Cài nhanh để bot tạo\.$/m);
-    const gate = buildSetupView(base({ features: { gate: true } }), null, { classRoles: { total: 7, missing: ['Long Ngâm'] } }).content;
-    assert.match(gate, /^⚠️ Role phái: 6\/7 .*; thiếu thì 🚪 Cổng vào không cấp được\./m);
-    assert.match(buildSetupView(base(), null, { classRoles: { total: 7, missing: [] } }).content, /^✅ Role phái: đủ 7\/7$/m);
-    const many = Array.from({ length: 11 }, (_, i) => `P${i}`);
-    assert.match(buildSetupView(base(), null, { classRoles: { total: 11, missing: many } }).content, /thiếu: P0, P1, P2, P3, P4, P5, P6, P7 và 3 phái khác\)/);
-    assert.doesNotMatch(buildSetupView(base(), null, {}).content, /Role phái/, 'no guild: no line');
-  });
 
   it('warns when the war is not created by itself, and where to turn it on', () => {
     assert.match(buildSetupView(base(), null, { schedule: { war: 'T7 20:00', open: '' } }).content, /^⚠️ Bang chiến: T7 20:00, tự mở đăng ký \*\*TẮT\*\*\. Bật ở bảng điều khiển → ⚙️ Cài đặt\.$/m);
@@ -34,21 +23,20 @@ describe('/setup main view: class roles, war schedule, dashboard', () => {
     assert.match(buildSetupView(base({ panelChannelId: 'old', panelMessageId: 'm1' }), null, {}).content, /^⚠️ Bảng điều khiển: đang ở <#old>, khác kênh admin\. Bấm 📌 Đăng tất cả để chuyển sang$/m);
   });
 
-  it('setupView reads the class roles from the guild and the schedule from the config', async () => {
+  it('setupView reads the schedule from the config and says nothing about class roles', async () => {
     mock.method(warService, 'getCurrentEvent', async () => null);
-    const roles = new Map([['r1', { id: 'r1', name: 'Thiết Y' }], ['r2', { id: 'r2', name: 'tố vấn' }], ['G', { id: 'G', name: '@everyone' }]]);
+    const roles = new Map([['G', { id: 'G', name: '@everyone' }]]);
     const guild = { id: 'G', roles: { cache: roles }, channels: { cache: new Map() }, members: { cache: new Map() } };
-    const config = base({ classes: ['Thiết Y', 'Tố Vấn', 'Huyết Hà'] });
+    const config = base();
     const v = await setupView({ guild, guildId: 'G' }, config);
-    assert.match(v.content, /^ℹ️ Role phái: 2\/3 \(thiếu: Huyết Hà\)/m);
+    assert.doesNotMatch(v.content, /Role phái/);
     assert.match(v.content, /^⚠️ Bang chiến: T7 20:00, tự mở đăng ký \*\*TẮT\*\*/m);
     const ping = await setupView({ guild, guildId: 'G' }, base({ schedule: { ...config.schedule, enabled: true, openDay: 1, openTime: '12:00', openPing: true } }));
     assert.match(ping.content, /^✅ Bang chiến: T7 20:00, tự mở đăng ký T2 12:00 \(tag role thành viên\)$/m, 'the +tag token is not shown raw');
   });
-  it('setupView without a guild role cache: no class-role line, the schedule line is still there', async () => {
+  it('setupView without a guild role cache: the schedule line is still there', async () => {
     mock.method(warService, 'getCurrentEvent', async () => null);
     const v = await setupView({ guild: null, guildId: 'G' }, base());
-    assert.doesNotMatch(v.content, /Role phái/);
     assert.match(v.content, /^⚠️ Bang chiến:/m);
   });
 });

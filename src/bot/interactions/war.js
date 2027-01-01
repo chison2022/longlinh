@@ -9,21 +9,24 @@ const missions = require('../../services/missions');
 const { discordTs } = require('../../utils/time');
 const { toMessages } = require('../ui/common');
 const { scheduleRefresh } = require('../refresher');
-const { displayNameOf, roleNamesOf } = require('./common');
+const { displayNameOf } = require('./common');
 const { stylesOf, styleOf, editReplyWithEmojiFallback } = require('../classStyle');
 const { liveRegs, liveName } = require('../liveNames');
 const linkService = require('../../services/linkService');
 const { buildTkPanel } = require('../ui/tuyenKhien');
 const { logEvent, ixCtx } = require('../../eventLog');
 
-// "<emoji> Plain name" of a class, styled like the war embed (server emoji when matched, else the unicode fallback).
+// "<emoji> Plain name" of a class, styled like the war embed.
 const classLabel = (interaction, config, className) => {
   const st = styleOf(stylesOf(interaction.guild, config), className);
   return `${st.emojiText} ${st.plain}`;
 };
 
-// The member's class is whatever class role they hold (exactly one), else null.
-const roleClassOf = (interaction, config) => regService.classFromRoles(roleNamesOf(interaction), config.classes);
+// The class saved for this member as the settings spell it now (old "🛡️ Thiết Y" -> "Thiết Y"); null when none or not a class any more.
+const savedClassOf = (member, config) => {
+  const name = member && member.className ? regService.canonicalClass(member.className, config.classes) : null;
+  return config.classes.includes(name) ? name : null;
+};
 
 const STATUSES = ['join', 'absent']; // 'Dự bị' is no longer a member choice (old buttons: RESERVE_GONE)
 const RESERVE_GONE = 'Nút này đã cũ. Bấm ✅ Tham gia hoặc ❌ Vắng ở bài bang chiến.';
@@ -104,11 +107,7 @@ async function onStatus(interaction, eventId, status) {
     logEvent('war', 'register', { ...ixCtx(interaction), eid: eventId, status, result: 'left_guild' });
     return interaction.editReply(leftRefusal(member.gameName));
   }
-  // Class order: the Discord role (exactly one) -> the saved class -> ask.
-  const saved = member && member.className;
-  const roleClass = roleClassOf(interaction, config);
-  const savedClass = saved ? regService.canonicalClass(saved, config.classes) : null; // old "🛡️ Thiết Y" -> configured "Thiết Y"
-  const className = roleClass || (config.classes.includes(savedClass) ? savedClass : null);
+  const className = savedClassOf(member, config);
   if (!className) {
     logEvent('war', 'register', { ...ixCtx(interaction), eid: eventId, status, classFrom: 'asked', result: 'asked' });
     return editReplyWithEmojiFallback(interaction, (noEmoji) => ({
@@ -116,15 +115,8 @@ async function onStatus(interaction, eventId, status) {
       components: [buildClassSelect(`war:cls:${eventId}:${status}`, config.classes, undefined, stylesOf(interaction.guild, config), { noEmoji })],
     }));
   }
-  // A role class that differs from the saved one is persisted alongside the registration write (no extra round trip).
-  const syncClass =
-    roleClass && roleClass !== saved
-      ? regService
-          .saveMemberClass(interaction.guildId, interaction.user.id, displayNameOf(interaction), roleClass)
-          .catch((err) => console.error('saveMemberClass failed', err))
-      : null;
-  const [ok] = await Promise.all([register(interaction, event, status, className), syncClass]);
-  logEvent('war', 'register', { ...ixCtx(interaction), eid: eventId, status, classFrom: roleClass ? 'role' : 'saved', result: ok ? 'ok' : 'closed' });
+  const ok = await register(interaction, event, status, className);
+  logEvent('war', 'register', { ...ixCtx(interaction), eid: eventId, status, classFrom: 'saved', result: ok ? 'ok' : 'closed' });
   if (!ok) return interaction.editReply(CLOSED);
   return interaction.editReply(await withGameNameNudge(interaction, eventId, recorded(event, status, classLabel(interaction, config, className)), status, member));
 }
@@ -134,9 +126,7 @@ async function onClass(interaction, eventId, status) {
   await interaction.deferUpdate();
   const picked = interaction.values[0];
   const config = await getConfigOrDefault(interaction.guildId); // cached
-  const roleClass = roleClassOf(interaction, config);
-  const className = roleClass || regService.canonicalClass(picked, config.classes); // the role wins over the picked value
-  const note = roleClass && !regService.sameClass(roleClass, picked) ? `Phái của bạn lấy theo role **${classLabel(interaction, config, roleClass)}**.\n` : '';
+  const className = regService.canonicalClass(picked, config.classes);
   if (!config.classes.includes(className)) {
     return interaction.editReply({ content: 'Phái này không còn trong danh sách. Chọn lại.', components: [] });
   }
@@ -148,26 +138,26 @@ async function onClass(interaction, eventId, status) {
   ]);
 
   const open = event && warService.canRegister(event, new Date());
-  logEvent('war', 'class', { ...ixCtx(interaction), eid: eventId, className, byRole: Boolean(roleClass), change: status === '-', open: Boolean(open) });
+  logEvent('war', 'class', { ...ixCtx(interaction), eid: eventId, className, change: status === '-', open: Boolean(open) });
   if (status !== '-') {
     if (!event) return interaction.editReply({ content: NOT_FOUND, components: [] });
-    if (!open) return interaction.editReply({ content: `${note}Đã lưu phái ${classLabel(interaction, config, className)}.\n${CLOSED}`, components: [] });
+    if (!open) return interaction.editReply({ content: `Đã lưu phái ${classLabel(interaction, config, className)}.\n${CLOSED}`, components: [] });
     if (status === 'reserve') {
       scheduleRefresh(interaction.client, event._id);
-      return interaction.editReply({ content: `${note}Đã lưu phái ${classLabel(interaction, config, className)}.
+      return interaction.editReply({ content: `Đã lưu phái ${classLabel(interaction, config, className)}.
 ${RESERVE_GONE}`, components: [] });
     }
     if (!STATUSES.includes(status)) return interaction.editReply({ content: NOT_FOUND, components: [] });
     if (leftGuild(memberDoc)) {
       logEvent('war', 'register', { ...ixCtx(interaction), eid: eventId, status, classFrom: 'asked', result: 'left_guild' });
-      return interaction.editReply({ content: `${note}Đã lưu phái ${classLabel(interaction, config, className)}.\n${leftRefusal(memberDoc.gameName)}`, components: [] });
+      return interaction.editReply({ content: `Đã lưu phái ${classLabel(interaction, config, className)}.\n${leftRefusal(memberDoc.gameName)}`, components: [] });
     }
     const registered = await register(interaction, event, status, className);
     logEvent('war', 'register', { ...ixCtx(interaction), eid: eventId, status, classFrom: 'asked', result: registered ? 'ok' : 'closed' });
     if (!registered) {
-      return interaction.editReply({ content: `${note}Đã lưu phái ${classLabel(interaction, config, className)}.\n${CLOSED}`, components: [] });
+      return interaction.editReply({ content: `Đã lưu phái ${classLabel(interaction, config, className)}.\n${CLOSED}`, components: [] });
     }
-    const done = await withGameNameNudge(interaction, eventId, `${note}${recorded(event, status, classLabel(interaction, config, className))}`, status, memberDoc);
+    const done = await withGameNameNudge(interaction, eventId, `${recorded(event, status, classLabel(interaction, config, className))}`, status, memberDoc);
     return interaction.editReply(typeof done === 'string' ? { content: done, components: [] } : done);
   }
 
@@ -178,12 +168,12 @@ ${RESERVE_GONE}`, components: [] });
     // Registration is over: only the saved preference changed, the registration of this war keeps its class.
     const mine = await regService.getRegistration(event._id, interaction.user.id);
     if (mine && mine.status === 'absent') {
-      return interaction.editReply({ content: `${note}Đã lưu phái ${classLabel(interaction, config, className)} cho các lần sau. Trận này bạn đã báo vắng.`, components: [] });
+      return interaction.editReply({ content: `Đã lưu phái ${classLabel(interaction, config, className)} cho các lần sau. Trận này bạn đã báo vắng.`, components: [] });
     }
     const kept = mine ? `. Trận này vẫn giữ ${mine.className ? classLabel(interaction, config, mine.className) : 'chưa chọn phái'}` : '. Đăng ký trận này đã đóng';
-    return interaction.editReply({ content: `${note}Đã lưu phái ${classLabel(interaction, config, className)} cho các lần sau${kept}.`, components: [] });
+    return interaction.editReply({ content: `Đã lưu phái ${classLabel(interaction, config, className)} cho các lần sau${kept}.`, components: [] });
   }
-  return interaction.editReply({ content: `${note}Đã đổi phái thành ${classLabel(interaction, config, className)}.`, components: [] });
+  return interaction.editReply({ content: `Đã đổi phái thành ${classLabel(interaction, config, className)}.`, components: [] });
 }
 
 // war:chg:<eid>
@@ -193,13 +183,9 @@ async function onChangeClass(interaction, eventId) {
     getConfigOrDefault(interaction.guildId),
     regService.getMember(interaction.guildId, interaction.user.id),
   ]);
-  const roleClass = roleClassOf(interaction, config);
-  if (roleClass) {
-    return interaction.editReply(`🎭 Phái của bạn: **${classLabel(interaction, config, roleClass)}** (lấy theo role).\n-# Muốn đổi thì nhờ quản lý đổi role.`);
-  }
   return editReplyWithEmojiFallback(interaction, (noEmoji) => ({
-    content: 'Bạn chưa có role phái. Chọn phái (chỉ cần chọn một lần):',
-    components: [buildClassSelect(`war:cls:${eventId}:-`, config.classes, member && member.className, stylesOf(interaction.guild, config), { noEmoji })],
+    content: 'Chọn phái của bạn:',
+    components: [buildClassSelect(`war:cls:${eventId}:-`, config.classes, savedClassOf(member, config) || undefined, stylesOf(interaction.guild, config), { noEmoji })],
   }));
 }
 

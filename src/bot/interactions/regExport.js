@@ -59,7 +59,7 @@ async function emojiBytes(id, fetchFn) {
 }
 
 // The guild's classes for the board: [{ name, tag, color, icon }]. The colour comes from the icon (the same collision-aware palette as
-// the lineup image), else from the class role, else the fixed palette.
+// the lineup image), else the fixed palette.
 async function classesOf(guild, config, fetchFn = globalThis.fetch) {
   const labels = config.classes || [];
   const styles = guild ? stylesOf(guild, config) : null;
@@ -78,8 +78,7 @@ async function classesOf(guild, config, fetchFn = globalThis.fetch) {
           tones = [];
         }
       }
-      const roleColor = style && style.color ? `#${style.color.toString(16).padStart(6, '0')}` : null;
-      return { name, tag: codes.get(name) || '', icon: bytes ? `data:image/png;base64,${bytes.toString('base64')}` : null, tones, fallback: roleColor || chipColor(i) };
+      return { name, tag: codes.get(name) || '', icon: bytes ? `data:image/png;base64,${bytes.toString('base64')}` : null, tones, fallback: chipColor(i) };
     })
   );
   const palette = classPalette(rows.filter((r) => r.tones.length).map((r) => [r.name, r.tones]), '#faf6ec');

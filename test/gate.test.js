@@ -412,12 +412,11 @@ describe('the /setup 🚪 Cổng vào sub-view and its health checks', () => {
     const health = gateHealth(config, guildFor({ manageRoles: false }));
     assert.ok(health.some((h) => !h.ok && /Quản lý vai trò/.test(h.text)));
   });
-  it('warns for each role the bot cannot manage: the member role and a class role (bot top role must be ABOVE them)', () => {
+  it('warns for a role the bot cannot manage (bot top role must be ABOVE it); class roles are not checked', () => {
     const health = gateHealth(config, guildFor({ botPosition: 2, rolePositions: { 'r-member': 5, 'r-ty': 3 } }));
     const bad = health.filter((h) => !h.ok).map((h) => h.text);
-    assert.equal(bad.length, 2, bad.join('\n'));
-    assert.ok(bad.some((t) => t.includes('<@&r-member>') && /DƯỚI/.test(t)));
-    assert.ok(bad.some((t) => t.includes('<@&r-ty>') && /Thiết Y/.test(t)), 'the class role named like the class');
+    assert.equal(bad.length, 1, bad.join('\n'));
+    assert.ok(bad[0].includes('<@&r-member>') && /DƯỚI/.test(bad[0]));
     const equal = gateHealth(config, guildFor({ botPosition: 2, rolePositions: { 'r-member': 2, 'r-ty': 1 } })).filter((h) => !h.ok);
     assert.equal(equal.length, 1, 'equal position is not above');
   });
@@ -905,8 +904,8 @@ describe('the approval card', () => {
 describe('✅ Duyệt', () => {
   const press = (w, request, card, extra = {}) => interactionOf(w, { user: ADMIN, admin: true, message: cardMessageOf(card), ...extra });
 
-  it('adds the member role (and the class role), removes NOTHING even when the applicant holds legacy Khách / Chờ duyệt roles; saves the admin link + class; DMs the welcome; edits the card green with who approved', async () => {
-    const { w, request, card } = await sendRequest({ classIndex: 1 }); // Tố Vấn: no such role in this guild -> skipped with a note
+  it('adds the member role, removes NOTHING even when the applicant holds legacy Khách / Chờ duyệt roles; saves the admin link + class; DMs the welcome; edits the card green with who approved', async () => {
+    const { w, request, card } = await sendRequest({ classIndex: 1 }); // Tố Vấn
     config.pendingRoleId = 'r-pending'; // legacy field: never read, so the role the applicant holds is left alone
     w.guild.members.cache.get(USER).roles.cache.set('r-pending', w.roles.get('r-pending'));
     const before = w.rec.roleCalls.length;
@@ -927,17 +926,17 @@ describe('✅ Duyệt', () => {
     assert.equal(v2.buttons.length, 0);
     assert.match(v2.text, new RegExp(`✅ <@${ADMIN}> đã duyệt`));
     assert.match(v2.text, /Yêu cầu vào bang/);
-    assert.match(v2.text, /chưa gán role phái/, 'a class without a role is skipped with a note');
+    assert.doesNotMatch(v2.text, /role phái/);
     assert.equal(done.components[0].toJSON().accent_color, 0x2ecc71);
     assert.deepEqual(ev('gate.approve').map((e) => [e.by, e.dm]), [[ADMIN, true]]);
     assert.deepEqual(w.rec.sent.filter((s) => s[0] === 'c-gate'), [], 'no public line when the DM worked');
   });
-  it('the class role (a guild role named like the class) is added together with the member role, in ONE call', async () => {
+  it('a guild role named like the class is not handed out', async () => {
     const { w, request, card } = await sendRequest({ classIndex: 0 }); // Thiết Y has r-ty
     const before = w.rec.roleCalls.length;
     const { i } = press(w, request, card);
     await gate.handle(i, ['gate', 'ok', String(request._id)]);
-    assert.deepEqual(w.rec.roleCalls.slice(before).map((c) => c.slice(0, 3)), [['add', USER, ['r-member', 'r-ty']]]);
+    assert.deepEqual(w.rec.roleCalls.slice(before).map((c) => c.slice(0, 3)), [['add', USER, ['r-member']]]);
   });
   it('DM closed: one short public line in the gate channel that can ping only that member', async () => {
     const w = world({ members: [[ADMIN, 'Quản Lý', []]], dmFails: [USER] });
@@ -985,7 +984,7 @@ describe('✅ Duyệt', () => {
     assert.equal(reqs[0].status, 'pending', 'a retry is possible');
     assert.deepEqual(saved.mappings, []);
     assert.deepEqual(w.rec.dms, []);
-    assert.match(textOf(last(log)), /Discord từ chối khi gán role \(Thành viên, phái Thiết Y\)/);
+    assert.match(textOf(last(log)), /Discord từ chối khi gán role \(Thành viên\)/);
     assert.equal(assertV2Message(last(log)).buttons.length, 2);
   });
   it('a legacy pending role above the bot is never looked at: the approval goes through with no removal and no note', async () => {
@@ -1258,7 +1257,7 @@ describe('🤝 Khách: the self-serve guest path', () => {
     const { i, log } = interactionOf(w, { user: ADMIN, admin: true, message: cardMessageOf(card) });
     await gate.handle(i, ['gate', 'ok', String(request._id)]);
     assert.equal(reqs[0].status, 'approved');
-    assert.deepEqual(w.rec.roleCalls.map((c) => [c[0], c[1], c[2]]), [['add', USER, ['r-member', 'r-ty']], ['remove', USER, ['r-guest']]]);
+    assert.deepEqual(w.rec.roleCalls.map((c) => [c[0], c[1], c[2]]), [['add', USER, ['r-member']], ['remove', USER, ['r-guest']]]);
     assert.deepEqual(saved.mappings, [[{ discordId: USER, gameName: 'Beta Boss', displayName: 'Beta Boss' }]]);
     assert.ok(!assertV2Message(last(log)).text.includes('role khách'), 'no note when the guest role came off');
   });
@@ -1316,16 +1315,16 @@ describe('🤝 Khách: the self-serve guest path', () => {
       return { request, log: rv.log };
     };
 
-    it('revoking a member never hands out the guest role: member + class roles come off and the stranger role goes back, guest role set or not', async () => {
+    it('revoking a member never hands out the guest role: the member role comes off and the stranger role goes back, guest role set or not', async () => {
       const w = withStranger({ members: [[ADMIN, 'Quản Lý', []]] });
       await approvedThenRevoke(w);
-      assert.deepEqual(w.rec.roleCalls.map((c) => [c[0], c[2]]), [['remove', ['r-member', 'r-ty']], ['add', ['r-stranger']]]);
+      assert.deepEqual(w.rec.roleCalls.map((c) => [c[0], c[2]]), [['remove', ['r-member']], ['add', ['r-stranger']]]);
       assert.equal(reqs[0].status, 'revoked');
       reqs.length = 0;
       config.guestRoleId = null;
       const w2 = withStranger({ members: [[ADMIN, 'Quản Lý', []]] });
       await approvedThenRevoke(w2);
-      assert.deepEqual(w2.rec.roleCalls.map((c) => [c[0], c[2]]), [['remove', ['r-member', 'r-ty']], ['add', ['r-stranger']]]);
+      assert.deepEqual(w2.rec.roleCalls.map((c) => [c[0], c[2]]), [['remove', ['r-member']], ['add', ['r-stranger']]]);
     });
     it('the guest role must differ from the stranger role: roleProblem, health, and both /setup saves', async () => {
       const { roleProblem, PROBLEM_TEXT } = require('../src/bot/gateRoles');
@@ -1516,24 +1515,25 @@ describe('H1: the class role the bot hands out must be safe', () => {
     assert.deepEqual(PRIVILEGED, PERMS.map((n) => PermissionFlagsBits[n]));
   });
   it('no Khách / Chờ duyệt kinds, texts or checks remain', () => {
-    assert.deepEqual(Object.keys(KIND_LABEL), ['member', 'class', 'stranger', 'guest']);
+    assert.deepEqual(Object.keys(KIND_LABEL), ['member', 'stranger', 'guest']);
     assert.ok(!('same_role' in PROBLEM_TEXT) && !('is_member' in PROBLEM_TEXT));
   });
-  it('a plain class role is fine; the same role with ANY of the seventeen permissions is refused for class', () => {
-    const w = world();
-    assert.equal(roleProblem(w.guild, 'r-ty', config, 'class'), null);
-    for (const name of PERMS) {
-      const w2 = world();
-      grant(w2, 'r-ty', name, 'ViewChannel');
-      assert.equal(roleProblem(w2.guild, 'r-ty', config, 'class'), 'privileged', name);
+  it('a plain guest / stranger role is fine; the same role with ANY of the seventeen permissions is refused', () => {
+    for (const kind of ['guest', 'stranger']) {
+      assert.equal(roleProblem(world().guild, 'r-ty', config, kind), null, kind);
+      for (const name of PERMS) {
+        const w2 = world();
+        grant(w2, 'r-ty', name, 'ViewChannel');
+        assert.equal(roleProblem(w2.guild, 'r-ty', config, kind), 'privileged', `${kind} ${name}`);
+      }
+      const harmless = world();
+      grant(harmless, 'r-ty', 'ViewChannel', 'SendMessages', 'ReadMessageHistory');
+      assert.equal(roleProblem(harmless.guild, 'r-ty', config, kind), null, kind);
     }
-    const harmless = world();
-    grant(harmless, 'r-ty', 'ViewChannel', 'SendMessages', 'ReadMessageHistory');
-    assert.equal(roleProblem(harmless.guild, 'r-ty', config, 'class'), null);
   });
-  it('a class role that is an admin role or @everyone is refused; the member role itself is not judged for power', () => {
+  it('a guest role that is an admin role or @everyone is refused; the member role itself is not judged for power', () => {
     const w = world();
-    assert.equal(roleProblem(w.guild, 'r-ty', { ...config, adminRoleIds: ['r-ty'] }, 'class'), 'is_admin');
+    assert.equal(roleProblem(w.guild, 'r-ty', { ...config, adminRoleIds: ['r-ty'] }, 'guest'), 'is_admin');
     assert.equal(unsafeRole(w.guild, GUILD, config), 'everyone');
     assert.equal(roleProblem(w.guild, 'r-member', config, 'member'), null);
     grant(w, 'r-member', 'Administrator');
@@ -1552,14 +1552,14 @@ describe('H1: the class role the bot hands out must be safe', () => {
     const w = world();
     grant(w, 'r-ty', 'Administrator');
     assert.equal(roleProblem(w.guild, 'r-ty'), null);
-    assert.deepEqual(checkRoles(w.guild, [{ kind: 'class', id: 'r-ty' }]), []);
-    assert.deepEqual(checkRoles(w.guild, [{ kind: 'class', id: 'r-ty' }], config).map((f) => f.problem), ['privileged']);
+    assert.deepEqual(checkRoles(w.guild, [{ kind: 'guest', id: 'r-ty' }]), []);
+    assert.deepEqual(checkRoles(w.guild, [{ kind: 'guest', id: 'r-ty' }], config).map((f) => f.problem), ['privileged']);
   });
-  it('the /setup health lines name the problem of a class role', () => {
+  it('the /setup health lines name the problem of a guest role', () => {
     const w = world();
     grant(w, 'r-ty', 'KickMembers');
-    const text = gateHealth(config, w.guild).map((l) => l.text).join('\n');
-    assert.match(text, /Role phái \*\*Thiết Y\*\*.*quyền quản trị/);
+    const text = gateHealth({ ...config, guestRoleId: 'r-ty' }, w.guild).map((l) => l.text).join('\n');
+    assert.match(text, /Role \*\*Khách\*\*.*quyền quản trị/);
   });
 
   describe('at click time', () => {
@@ -1574,21 +1574,6 @@ describe('H1: the class role the bot hands out must be safe', () => {
       assert.equal(w.rec.sent.length, 1, 'the card is posted');
       assert.match(last(a.log).content, /Đã gửi yêu cầu/);
       assert.deepEqual(ev('gate.unsafe_role'), []);
-    });
-    it('✅ Duyệt skips a privileged / admin class role, still approves, and says so on the card', async () => {
-      for (const make of [(w) => grant(w, 'r-ty', 'ManageGuild'), () => { config.adminRoleIds = ['r-ty']; }]) {
-        reqs = [];
-        const { w, request, card } = await sendRequest({ classIndex: 0 }); // Thiết Y -> r-ty
-        make(w);
-        const before = w.rec.roleCalls.length;
-        const { i, log } = interactionOf(w, { user: ADMIN, admin: true, message: cardMessageOf(card) });
-        await gate.handle(i, ['gate', 'ok', String(request._id)]);
-        assert.deepEqual(w.rec.roleCalls.slice(before).map((c) => c.slice(0, 3)), [['add', USER, ['r-member']]]);
-        assert.equal(reqs[0].status, 'approved');
-        assert.match(assertV2Message(last(log)).text, /Thiết Y.*KHÔNG gán/);
-        assert.equal(ev('gate.unsafe_role').pop().kind, 'class');
-        config.adminRoleIds = [];
-      }
     });
   });
 });

@@ -9,7 +9,7 @@ const postAll = require('../src/bot/postAll');
 const { buildSetupView } = require('../src/bot/ui/panel');
 const { assertMessage } = require('./discordLimits');
 const qs = require('../src/bot/quickSetup');
-const { createClassRoles, createPlainRole } = require('../src/bot/gateRoles');
+const { createPlainRole } = require('../src/bot/gateRoles');
 
 const G = 'G';
 const perms = (list) => ({ has: (f) => list.includes(f) });
@@ -154,7 +154,7 @@ describe('guessing channels and roles', () => {
 });
 
 describe('runQuickSetup', () => {
-  it('a fresh server: channels and member role set, class roles created, auto-open on (schedule kept whole), panels posted', async () => {
+  it('a fresh server: channels and member role set, no class roles, auto-open on (schedule kept whole), panels posted', async () => {
     const guild = fullGuild();
     const res = await qs.runQuickSetup({}, guild, config, SUNDAY);
     assert.equal(writes.length, 1);
@@ -165,12 +165,12 @@ describe('runQuickSetup', () => {
     assert.deepEqual(patch.schedule, { ...config.schedule, enabled: true, openDay: 1, openTime: '12:00' }, 'warDay, warTime, lock kept');
     assert.equal(patch.adminRoleIds, undefined, 'manager roles are never written');
     assert.deepEqual(patch.quickSetup, { eligible: true, memberRole: SUNDAY.toISOString(), schedule: SUNDAY.toISOString() });
-    assert.deepEqual(guild.created.map((o) => o.name), ['Thiết Y', 'Tố Vấn']);
+    assert.deepEqual(guild.created, [], 'classes are picked in the bot: no class roles');
     assert.equal(posted.length, 1);
     assert.equal(posted[0].announceChannelId, 'war');
     const text = res.lines.join('\n');
     assert.match(text, /✅ Kênh thông báo: <#war>/);
-    assert.match(text, /➕ Đã tạo 2 role phái/);
+    assert.doesNotMatch(text, /role phái/i);
     assert.match(text, /✅ Tự mở đăng ký: T2 12:00/);
     assert.doesNotMatch(text, /📣/, 'Sunday: the window is not open yet');
   });
@@ -278,32 +278,18 @@ describe('runQuickSetup', () => {
     config = { ...config, classes: Array.from({ length: 25 }, (_, i) => `Phái Số ${i + 1} Có Tên Rất Dài`) };
     const guild = makeGuild({ roles: [{ id: 'mem', name: 'Thành viên' }], failCreate: (o) => o.name.endsWith('Dài') });
     const res = await qs.runQuickSetup({}, guild, config, SUNDAY);
-    const classRoles = { total: 25, missing: config.classes };
-    const view = buildSetupView(config, res.lines.join('\n'), { classRoles, noteFirst: true, schedule: { war: 'T7 20:00', open: '', ping: false } });
+    const view = buildSetupView(config, res.lines.join('\n'), { noteFirst: true, schedule: { war: 'T7 20:00', open: '', ping: false } });
     assertMessage(view);
     assert.ok(view.content.length <= 2000);
     assert.ok(view.content.includes('❌ Kênh thông báo'), 'the ❌ lines survive the cut');
-    assert.ok(view.content.includes('❌ Role phái: 25 role không tạo được'));
   });
 });
 
 describe('role creation helpers', () => {
-  it('createPlainRole / createClassRoles: no bot, no Manage Roles, a failure per class', async () => {
+  it('createPlainRole: no bot, no Manage Roles, a failed create', async () => {
     assert.deepEqual(await createPlainRole({ members: {} }, { name: 'x', color: 1 }, 'r'), { problem: 'no_bot' });
-    assert.equal((await createClassRoles(makeGuild({ manageRoles: false }), ['A'], 'r')).problem, 'no_manage_roles');
-    const guild = makeGuild({ roles: [{ id: 'a', name: 'Thiết Y' }], failCreate: (o) => o.name === 'Tố Vấn' });
-    const res = await createClassRoles(guild, ['Thiết Y', 'Tố Vấn', 'Huyết Hà'], 'r');
-    assert.deepEqual(res.created, ['Huyết Hà'], 'Thiết Y already has a role');
-    assert.deepEqual(res.failed, [{ name: 'Tố Vấn', error: 'Missing Access' }]);
-  });
-  it('createClassRoles runs one guild at a time: a second call meanwhile is busy', async () => {
-    let release;
-    const guild = makeGuild();
-    guild.roles.create = (o) => new Promise((r) => { release = () => r({ id: 'x', name: o.name }); });
-    const first = createClassRoles(guild, ['A'], 'r');
-    assert.equal((await createClassRoles(guild, ['A'], 'r')).problem, 'busy');
-    release();
-    assert.deepEqual((await first).created, ['A']);
+    assert.equal((await createPlainRole(makeGuild({ manageRoles: false }), { name: 'x', color: 1 }, 'r')).problem, 'no_manage_roles');
+    assert.deepEqual(await createPlainRole(makeGuild({ failCreate: () => true }), { name: 'x', color: 1 }, 'r'), { problem: 'failed', error: 'Missing Access' });
   });
 });
 

@@ -3,7 +3,8 @@ const voiceHang = require('./voiceHang');
 const eventWatch = require('./eventWatch');
 const { routeInteraction } = require('./interactions/router');
 const scheduler = require('../jobs/scheduler');
-const { invalidateClassStyles } = require('./classStyle');
+const { invalidateClassStyles, clearClassStyles } = require('./classStyle');
+const { syncClassIcons } = require('./classIcons');
 const { syncMemberName } = require('../services/registrationService');
 const memberCache = require('./memberCache');
 const { ensureMembers } = memberCache;
@@ -38,9 +39,18 @@ async function warmAllGuilds(guilds, options) {
   for (const guild of guilds) await warmMembers(guild, options);
 }
 
+// The class icons first, so the redraw below already shows them; a slow upload does not hold the start up for long.
+async function loadClassIcons(client, waitMs = 15000) {
+  let timer;
+  const late = new Promise((resolve) => (timer = setTimeout(resolve, waitMs)));
+  await Promise.race([syncClassIcons(client).then(clearClassStyles), late]);
+  clearTimeout(timer);
+}
+
 // Ready: warm the member caches (the "chưa đăng ký" numbers need them), then draw every unfinished war message and every
 // dashboard again so messages posted by an older version become Components V2. Never throws.
 async function warmAndRedraw(c, options = {}) {
+  await loadClassIcons(c);
   try {
     await warmAllGuilds([...c.guilds.cache.values()], options.warm);
   } catch (err) {
@@ -137,10 +147,8 @@ async function startBot(token, { messageContent = true } = {}) {
     allowedMentions: { parse: ['users', 'roles'] }, // never @everyone/@here
   });
   client.on(Events.InteractionCreate, routeInteraction);
-  // Class emoji / role colours are cached per guild for 60s; these events drop the cache early.
+  // Class emojis are cached per guild for 60s; these events drop the cache early.
   for (const ev of [Events.GuildEmojiCreate, Events.GuildEmojiDelete, Events.GuildEmojiUpdate]) client.on(ev, (e) => invalidateClassStyles(e.guild && e.guild.id));
-  for (const ev of [Events.GuildRoleCreate, Events.GuildRoleDelete]) client.on(ev, (r) => invalidateClassStyles(r.guild && r.guild.id));
-  client.on(Events.GuildRoleUpdate, (_old, r) => invalidateClassStyles(r.guild && r.guild.id)); // (oldRole, newRole): the new one carries the guild
   client.on(Events.GuildMemberUpdate, onMemberUpdate);
   client.on(Events.UserUpdate, onUserUpdate);
   for (const ev of [Events.GuildMemberAdd, Events.GuildMemberRemove]) client.on(ev, (m) => {

@@ -39,13 +39,15 @@ const guildOf = (members) => {
 };
 
 describe('👥 Chưa đăng ký: split by the in-game roster', () => {
+  // each fixture member saved the class named in roleNames
+  const group = (people, ids, config) => groupUnregistered(people, ids, config, new Map(people.map((m) => [m.id, m.roleNames[0]])));
   const infos = [
     { id: sid(1), name: 'An', bot: false, roleIds: ['role-m'], roleNames: ['Tố Vấn'] },
     { id: sid(2), name: 'Bình', bot: false, roleIds: ['role-m'], roleNames: ['Thiết Y'] },
     { id: sid(3), name: 'Cường', bot: false, roleIds: ['role-m'], roleNames: ['Tố Vấn'] },
     { id: sid(4), name: 'Dũng', bot: false, roleIds: ['role-m'], roleNames: [] },
   ];
-  const grouped = groupUnregistered(infos, [], { ...CONFIG, classes: ['Tố Vấn', 'Thiết Y'] });
+  const grouped = group(infos, [], { ...CONFIG, classes: ['Tố Vấn', 'Thiết Y'] });
   const inGame = new Set([sid(1), sid(4)]);
 
   it('splitByGame keeps every person in exactly one section, grouped by class', () => {
@@ -60,7 +62,7 @@ describe('👥 Chưa đăng ký: split by the in-game roster', () => {
       { id: sid(1), name: '<@123456> @everyone', bot: false, roleIds: ['role-m'], roleNames: ['Tố Vấn'] },
       { id: sid(2), name: 'x<#99>@here', bot: false, roleIds: ['role-m'], roleNames: ['Tố Vấn'] },
     ];
-    const g = groupUnregistered(evil, [], { ...CONFIG, classes: ['Tố Vấn'] });
+    const g = group(evil, [], { ...CONFIG, classes: ['Tố Vấn'] });
     const t = assertV2Message(buildUnregView(event, g, { memberRoleId: '777', gameNames: new Map([[sid(1), '<@&5>']]), inGame: new Set([sid(1)]) })).text;
     assert.doesNotMatch(t, /<@(?!&777>)|<#|@everyone|@here/);
     assert.match(t, /<@&777>/);
@@ -68,7 +70,7 @@ describe('👥 Chưa đăng ký: split by the in-game roster', () => {
   it('hard cap: 30 long class names never exceed the text budget; dropped classes end in "… và k phái nữa"', () => {
     const classes = Array.from({ length: 30 }, (_, k) => `Phái ${k} ${'x'.repeat(190)}`);
     const people = classes.map((c, k) => ({ id: sid(k + 1), name: `P${k}`, bot: false, roleIds: ['role-m'], roleNames: [c] }));
-    const g = groupUnregistered(people, [], { ...CONFIG, classes });
+    const g = group(people, [], { ...CONFIG, classes });
     const v = assertV2Message(buildUnregView(event, g, {}));
     assert.ok(v.text.length <= 4000, `text ${v.text.length}`);
     assert.match(v.text, /… và \d+ phái nữa/);
@@ -96,7 +98,7 @@ describe('👥 Chưa đăng ký: split by the in-game roster', () => {
   });
   it('a big list stays inside the V2 limits (everybody in one section, or split)', () => {
     const many = Array.from({ length: 64 }, (_, k) => ({ id: sid(100 + k), name: `Tên rất dài của người số ${k}`, bot: false, roleIds: ['role-m'], roleNames: [defaults.classes[k % 7]] }));
-    const g = groupUnregistered(many, [], CONFIG);
+    const g = group(many, [], CONFIG);
     for (const set of [new Set(), new Set(many.map((m) => m.id)), new Set(many.slice(0, 20).map((m) => m.id))]) {
       assertV2Message(buildUnregView(event, g, { inGame: set }));
     }

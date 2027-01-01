@@ -13,6 +13,7 @@ const { stylesOf, autoEmojiNames } = require('../classStyle');
 const { noteState } = require('../gameNames');
 const { ensureMembers, MEMBERS_WARNING } = require('../memberCache');
 const { memberInfo, groupUnregistered, tracked } = require('../../services/rosterService');
+const members = require('../../services/members');
 const { buildUnregView, buildUnregNotice, splitByGame, NO_ROLE } = require('../ui/unreg');
 const gameRoster = require('./gameRoster');
 const gameMap = require('./gameMap');
@@ -216,7 +217,8 @@ async function inGameIds(guildId, infos) {
 
 async function unregisteredOf(interaction, config, event) {
   const [{ infos, complete }, regs] = await Promise.all([memberInfos(interaction.guild), listRegistrations(event._id)]);
-  const grouped = groupUnregistered(infos, regs.map((r) => r.discordId), config);
+  const withClass = await members.listMembers(interaction.guildId, 'm.class_name is not null');
+  const grouped = groupUnregistered(infos, regs.map((r) => r.discordId), config, new Map(withClass.map((m) => [m.discordId, m.className])));
   const game = await inGameIds(interaction.guildId, infos);
   return { ...grouped, complete, trackedCount: tracked(infos, config).length, inGame: game && game.ids, gameNames: game && game.names };
 }

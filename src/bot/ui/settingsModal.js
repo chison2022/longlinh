@@ -25,7 +25,7 @@ function buildSettingsModal(config, styles) {
         style: TextInputStyle.Paragraph,
         value: v.classes,
         maxLength: 2000,
-        description: 'Emoji server hiện sau tên (:TY:). Đổi: sửa :ten_emoji:, bỏ emoji: :none:',
+        description: 'Icon hiện sau tên (:thiety:). Đổi: sửa :ten_emoji:, bỏ icon: :none:',
       }),
       textField('groupCount', `Số nhóm (mỗi nhóm ${defaults.partiesPerGroup} PT × ${defaults.partySize})`, { value: v.groupCount, maxLength: 1, description: '1-4 nhóm' }),
       textField('war', 'Lịch đánh (vd: T7 20:00)', { value: v.war, maxLength: 20, description: 'CN, T2 … T7 + giờ (giờ Việt Nam)' }),

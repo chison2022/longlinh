@@ -40,6 +40,7 @@
       "assets/fonts/*",
       "assets/xep-doi/*",
       "assets/danh-sach/*",
+      "assets/class-icons/*",
       "assets/report-fonts/*",
       "db/schema.sql",
       "config/mailbox-public.pem",

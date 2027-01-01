@@ -1,6 +1,6 @@
 const { describe, it } = require('node:test');
 const assert = require('node:assert/strict');
-const { summarize, groupNamesByClass, UNKNOWN_CLASS } = require('../src/services/registrationService');
+const { summarize, groupNamesByClass, UNKNOWN_CLASS, sameClass, classId } = require('../src/services/registrationService');
 
 const reg = (id, status, className, displayName = `N${id}`) => ({ discordId: String(id), status, className, displayName });
 
@@ -71,61 +71,20 @@ describe('groupNamesByClass', () => {
   });
 });
 
-describe('classFromRoles', () => {
-  const { classFromRoles } = require('../src/services/registrationService');
-  const classes = ['🛡️ Thiết Y', '💊 Tố Vấn', '🩸 Huyết Hà'];
+describe('sameClass: spellings of one class', () => {
+  const NAME = 'Thiết Y';
 
-  it('exact name, and emoji on either side, resolve to the configured class string', () => {
-    assert.equal(classFromRoles(['Thiết Y'], classes), '🛡️ Thiết Y');
-    assert.equal(classFromRoles(['💊 Tố Vấn'], classes), '💊 Tố Vấn');
-    assert.equal(classFromRoles(['🔥 Huyết Hà ✨'], classes), '🩸 Huyết Hà');
-    assert.equal(classFromRoles(['Tố Vấn'], ['Tố Vấn']), 'Tố Vấn');
+  it('emoji on either side, case, extra spaces and Unicode look-alikes are ignored', () => {
+    for (const other of ['🛡️ Thiết Y', 'Thiết Y 🔥', '  thiết   y ', '𝐓𝐡𝐢ế𝐭 𝐘', 'Ｔｈｉｅ̂́ｔ Ｙ', NAME.normalize('NFD'), '1️⃣ Thiết Y', '1️⃣Thiết Y']) {
+      assert.ok(sameClass(other, NAME), other);
+    }
   });
-  it('ignores case and extra spaces', () => {
-    assert.equal(classFromRoles(['  thiết   y '], classes), '🛡️ Thiết Y');
-    assert.equal(classFromRoles(['TỐ VẤN'], classes), '💊 Tố Vấn');
+  it('diacritics and plain digits are part of the name', () => {
+    for (const other of ['Thiet Y', 'Thiết Ý', '10 Thiết Y', 'Thiết Y 2', '𝐓𝐨 𝐕𝐚𝐧']) assert.ok(!sameClass(other, NAME), other);
+    assert.ok(!sameClass('3 Huyết Hà', '2 Huyết Hà'));
+    assert.ok(sameClass('2', '2'), 'a name that is only a number still matches itself');
   });
-  it('keeps diacritics significant and normalizes Unicode form', () => {
-    assert.equal(classFromRoles(['To Van'], classes), null);
-    assert.equal(classFromRoles(['Tố Vấn'.normalize('NFD')], classes), '💊 Tố Vấn');
-  });
-  it('folds Unicode look-alikes: math-bold, fullwidth, decomposed (NFD) input', () => {
-    assert.equal(classFromRoles(['𝐓𝐡𝐢ế𝐭 𝐘'], classes), '🛡️ Thiết Y');
-    assert.equal(classFromRoles(['Ｔｈｉｅ̂́ｔ Ｙ'], classes), '🛡️ Thiết Y');
-    assert.equal(classFromRoles(['Thiết Y'.normalize('NFD')], classes), '🛡️ Thiết Y');
-    assert.equal(classFromRoles(['𝐓𝐨 𝐕𝐚𝐧'], classes), null, 'folded look-alikes without diacritics still differ');
-  });
-  it('a keycap emoji prefix is ignored on either side; a plain leading number is part of the name', () => {
-    assert.equal(classFromRoles(['1️⃣ Huyết Hà'], classes), '🩸 Huyết Hà');
-    assert.equal(classFromRoles(['1️⃣Huyết Hà'], classes), '🩸 Huyết Hà');
-    assert.equal(classFromRoles(['10 Huyết Hà'], classes), null, 'plain digits are kept');
-    assert.equal(classFromRoles(['Huyết Hà'], ['2️⃣ Huyết Hà']), '2️⃣ Huyết Hà');
-    assert.equal(classFromRoles(['3 Huyết Hà'], ['2 Huyết Hà']), null);
-    assert.equal(classFromRoles(['2 Huyết Hà'], ['2 Huyết Hà']), '2 Huyết Hà');
-    assert.equal(classFromRoles(['Huyết Hà 2'], classes), null, 'a trailing number is part of the name');
-    assert.equal(classFromRoles(['2'], ['2']), '2', 'a name that is only a number still matches itself');
-  });
-  it('diacritics stay significant after the NFKC change', () => {
-    assert.equal(classFromRoles(['Tố Van'], classes), null);
-    assert.equal(classFromRoles(['Tô Vấn'], classes), null);
-    assert.equal(classFromRoles(['Thiet Y'], classes), null);
-  });
-  it('no match / no roles -> null; non-class roles are ignored', () => {
-    assert.equal(classFromRoles([], classes), null);
-    assert.equal(classFromRoles(['Thành viên', 'Admin'], classes), null);
-    assert.equal(classFromRoles(['Thành viên', 'Tố Vấn', '@everyone'], classes), '💊 Tố Vấn');
-  });
-  it('two different class roles -> null (ambiguous); the same class twice is still one class', () => {
-    assert.equal(classFromRoles(['Thiết Y', 'Tố Vấn'], classes), null);
-    assert.equal(classFromRoles(['Tố Vấn', '💊 Tố Vấn'], classes), '💊 Tố Vấn');
-  });
-  it('works with a full 25-entry class list', () => {
-    const many = Array.from({ length: 25 }, (_, i) => `🔹 Phái ${String.fromCharCode(65 + i)}`);
-    assert.equal(classFromRoles(['Phái X'], many), many[23]);
-    assert.equal(classFromRoles(['Phái B', 'Phái C'], many), null);
-    assert.equal(classFromRoles(['Phái Zz'], many), null);
-  });
-  it('a class label made only of symbols never matches', () => {
-    assert.equal(classFromRoles(['🔥'], ['🔥']), null);
+  it('a label made only of symbols has no identity', () => {
+    assert.equal(classId('🔥'), '');
   });
 });

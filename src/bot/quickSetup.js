@@ -1,6 +1,6 @@
 // /setup ⚡ Cài nhanh: fills what a server still lacks in one press, then /setup shows the summary.
 //   channels  - the announce and admin channels, guessed by name; never created (the summary says what to create)
-//   roles     - the member role (guessed, else created) and the class roles (createClassRoles); manager roles are never written,
+//   roles     - the member role (guessed, else created); manager roles are never written,
 //               only suggested (they get every /setup and dashboard right)
 //   schedule  - auto-open of the war registration, Monday 12:00
 //   panels    - postAllPanels with the new settings
@@ -200,13 +200,6 @@ async function run(client, guild, config, now, ctx) {
   }
   if (patch.memberRoleId) quick.memberRole = at;
 
-  // (d) class roles
-  const cls = await gateRoles.createClassRoles(guild, config.classes, REASON);
-  if (cls.problem === 'no_manage_roles') bad.push('❌ Role phái: bot thiếu quyền Quản lý vai trò, không tạo được');
-  else if (cls.problem === 'busy') info.push('⏳ Role phái: đang được tạo ở lần bấm khác');
-  if (cls.failed.length) bad.push(`❌ Role phái: ${cls.failed.length} role không tạo được (${cls.failed[0].name}: ${cls.failed[0].error})`);
-  if (cls.created.length) done.push(`➕ Đã tạo ${cls.created.length} role phái`);
-
   // (e) re-read: a choice another admin made meanwhile wins. (The channels were checked against the guessed member role even when that
   // guess is dropped here: harmless.)
   const fresh = (await guildConfigService.getConfig(guild.id, { fresh: true })) || config;
@@ -264,7 +257,6 @@ async function run(client, guild, config, now, ctx) {
     ...ctx,
     set: Object.keys(patch).filter((k) => k !== 'quickSetup'),
     memberRoleCreated: Boolean(createdRole),
-    classRolesCreated: cls.created.length,
     failed: bad.length || undefined,
   });
   // without the "📌 Đăng tất cả" header; a failed panel joins the ❌ lines so the 2000-char cut keeps it

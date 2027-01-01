@@ -4,7 +4,7 @@ Long Linh là bot Discord cho các bang hội trong game **Nghịch Thủy Hàn*
 
 Bot lo phần việc lặp lại hằng tuần của ban quản lý: mở đăng ký bang chiến, nhắc người chưa báo danh, đối chiếu danh sách trong game với Discord, báo ai đã rời bang, dựng báo cáo cho ban quản lý. Bot cũng có sự kiện bang, hòm thư góp ý ẩn danh và cổng duyệt người mới.
 
-> Bot viết cho một bang cụ thể, nên giao diện và lời nhắn đều bằng tiếng Việt, luật bang chiến theo game Nghịch Thủy Hàn (thứ Bảy 20:00–21:00, nhóm 5 PT × 6 người, môn phái lấy theo role). Phần lớn các thông số này chỉnh được trong bot.
+> Bot viết cho một bang cụ thể, nên giao diện và lời nhắn đều bằng tiếng Việt, luật bang chiến theo game Nghịch Thủy Hàn (thứ Bảy 20:00–21:00, nhóm 5 PT × 6 người, môn phái chọn trong bot). Phần lớn các thông số này chỉnh được trong bot.
 
 ---
 
@@ -33,7 +33,7 @@ Bot lo phần việc lặp lại hằng tuần của ban quản lý: mở đăng
 | Tính năng | Mô tả |
 |---|---|
 | **Bang chiến hằng tuần** | Tự tạo trận theo lịch (hoặc quản lý bấm ⚔️ Tạo bang chiến). Thẻ đăng ký có ✅ Tham gia / ❌ Vắng, đếm theo môn phái, thanh tiến độ quân số, giờ chốt tự đếm ngược. Tự nhắc trước hạn và tự chốt đúng giờ. |
-| **Môn phái và vai trò** | Môn phái lấy từ role Discord (không cần chọn lại mỗi tuần). Thành viên tự chọn vai trò mong muốn: Def, Công, Đẩy trụ, Vật tư hoặc "tùy lead". |
+| **Môn phái và vai trò** | Thành viên chọn môn phái một lần trong bot (kèm icon phái trong game), không cần role Discord. Thành viên tự chọn vai trò mong muốn: Def, Công, Đẩy trụ, Vật tư hoặc "tùy lead". |
 | **Chưa đăng ký** | Danh sách người có role thành viên mà chưa báo danh, chia theo phái, kèm nút nhắc (một tin nhắn gom nhiều người, không tag cả server). |
 | **Công bố đội hình** | Quản lý dán link Google Sheet đội hình đã chia, bot đăng thông báo cho cả bang. |
 | **Danh sách thành viên trong game** | Quản lý tải lên file `.json` danh sách bang (dựng từ video quay màn hình bằng `scripts/roster-video.js`, hoặc xuất từ trang **📥 Bảng thành viên**: một trang HTML sửa trực tiếp trong trình duyệt). Bot so với lần trước (ai mới vào, ai rời, ai đổi chức vụ, ai **có thể** đã đổi tên) và đối chiếu với tên Discord. |
@@ -51,7 +51,7 @@ Bot lo phần việc lặp lại hằng tuần của ban quản lý: mở đăng
 | 🛡 **Tuyến Khiên** | Thành viên khai báo nhóm Nhất Tuyến Khiên (ai đi cùng ai) để lead xếp chung PT. |
 | 🎉 **Sự kiện** | Sự kiện ngoài bang chiến: tạo bằng form, xem trước rồi mới đăng, giới hạn số người (tối thiểu / tối đa), ✅ / ❓ / ❌, tự nhắc, tự chốt, xuất file Word danh sách. |
 | 📮 **Hòm thư** | Thành viên gửi góp ý, khiếu nại, báo lỗi; có thể **ẩn danh**. Thư ẩn danh được mã hoá: quản lý không thấy người gửi; chỉ chủ bot giữ khoá riêng (không bao giờ nằm trên máy chạy bot) mới tra được khi thư vi phạm nghiêm trọng. Người gửi xem trả lời bằng mã thư. |
-| 🚪 **Cổng vào** | Người mới vào server tự nhập tên nhân vật (không có danh sách để chọn): tên có trong danh sách game thì bot tự duyệt và cấp role thành viên + role phái (quản lý nhận thẻ có nút ↩️ Thu hồi), tên tự gõ thì chờ quản lý duyệt. |
+| 🚪 **Cổng vào** | Người mới vào server tự nhập tên nhân vật (không có danh sách để chọn): tên có trong danh sách game thì bot tự duyệt và cấp role thành viên (quản lý nhận thẻ có nút ↩️ Thu hồi), tên tự gõ thì chờ quản lý duyệt. |
 | 🎧 **Treo voice** | Bot ngồi sẵn trong một kênh voice cố định (tắt mic, tắt loa) và tự vào lại khi bị ngắt. |
 | ⏰ **Báo off lâu** | Sau mỗi lần cập nhật danh sách game, báo quản lý ai đã off quá N ngày. |
 | 👋 **Báo rời game** | Báo quản lý ai đã rời bang trong game nhưng còn trong Discord, ai trong số đó **vẫn đang báo danh** bang chiến (kèm nút 🗑️ Gỡ báo danh) và nút gỡ liên kết tên. Bot không bao giờ tự kick. |
@@ -67,9 +67,9 @@ Bot lo phần việc lặp lại hằng tuần của ban quản lý: mở đăng
 
 ## Luồng sử dụng
 
-1. Quản lý chạy **`/setup`** rồi bấm **⚡ Cài nhanh**. Bot tìm kênh thông báo bang chiến và kênh admin theo tên; bot không tự tạo kênh, thiếu kênh nào thì bot nói cần tạo kênh gì. Bot cũng tìm role thành viên theo tên (không có thì tạo role "Thành viên"), tạo role cho các phái còn thiếu, bật tự mở đăng ký T2 12:00 và đăng các bảng. Bot chỉ điền mục còn trống và không bao giờ tự chọn role quản lý. Role thành viên và lịch tự mở chỉ được đặt một lần, trên server chưa cài gì. Muốn chọn tay thì dùng các ô chọn ở /setup, rồi bấm **📌 Đăng tất cả**.
+1. Quản lý chạy **`/setup`** rồi bấm **⚡ Cài nhanh**. Bot tìm kênh thông báo bang chiến và kênh admin theo tên; bot không tự tạo kênh, thiếu kênh nào thì bot nói cần tạo kênh gì. Bot cũng tìm role thành viên theo tên (không có thì tạo role "Thành viên"), bật tự mở đăng ký T2 12:00 và đăng các bảng. Bot chỉ điền mục còn trống và không bao giờ tự chọn role quản lý. Role thành viên và lịch tự mở chỉ được đặt một lần, trên server chưa cài gì. Muốn chọn tay thì dùng các ô chọn ở /setup, rồi bấm **📌 Đăng tất cả**.
 2. Bot đăng **🏯 Bảng điều khiển** ở kênh admin. Mọi việc quản lý đi từ đây: tạo / chốt bang chiến, công bố đội hình, xem người chưa đăng ký, danh sách game, báo cáo, cài đặt.
-3. Thành viên bấm nút trên **thẻ bang chiến** ở kênh thông báo. Bấm lần đầu thì chọn phái (hoặc lấy từ role), các lần sau chỉ một cú bấm.
+3. Thành viên bấm nút trên **thẻ bang chiến** ở kênh thông báo. Bấm lần đầu thì chọn phái, các lần sau chỉ một cú bấm.
 4. Mỗi lần có thay đổi, bot tự cập nhật thẻ bang chiến và bảng điều khiển.
 
 ---

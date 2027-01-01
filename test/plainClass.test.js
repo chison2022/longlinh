@@ -1,7 +1,7 @@
 const { describe, it, beforeEach } = require('node:test');
 const assert = require('node:assert/strict');
 const defaults = require('../config/defaults');
-const { classId, sameClass, canonicalClass, summarize, groupNamesByClass, orderedClasses, classFromRoles } = require('../src/services/registrationService');
+const { classId, sameClass, canonicalClass, summarize, groupNamesByClass, orderedClasses } = require('../src/services/registrationService');
 const { parseSettings, formatSettings } = require('../src/services/guildConfigService');
 const { resolveClassStyles, autoEmojiNames, clearClassStyles } = require('../src/bot/classStyle');
 const { buildWarMessage } = require('../src/bot/ui/warMessage');
@@ -41,10 +41,6 @@ describe('classId / sameClass / canonicalClass', () => {
     assert.equal(canonicalClass('thiết y', defaults.classes), NEW);
     assert.equal(canonicalClass('Phái Mới', defaults.classes), 'Phái Mới');
     assert.equal(canonicalClass(NEW, [OLD]), OLD);
-  });
-  it('classFromRoles matches plain role to plain or legacy config label', () => {
-    assert.equal(classFromRoles(['Thiết Y'], defaults.classes), NEW);
-    assert.equal(classFromRoles(['Thiết Y'], [OLD, 'Tố Vấn']), OLD);
   });
 });
 

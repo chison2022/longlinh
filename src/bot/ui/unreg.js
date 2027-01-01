@@ -36,7 +36,7 @@ function splitByGame(grouped, inGame) {
   return { inGame: part((id) => inGame.has(id)), notInGame: part((id) => !inGame.has(id)) };
 }
 
-// Healer (Tố Vấn) and tank (Thiết Y) first, then the config order, "Chưa có role phái" last.
+// Healer (Tố Vấn) and tank (Thiết Y) first, then the config order, "Chưa chọn phái" last.
 function ordered(groups) {
   const rank = (g) => (!g.className ? 3 : sameClass(g.className, defaults.healerClass) ? 0 : sameClass(g.className, defaults.tankClass) ? 1 : 2);
   return groups.map((g, i) => ({ g, i })).sort((a, b) => rank(a.g) - rank(b.g) || a.i - b.i).map((x) => x.g);
