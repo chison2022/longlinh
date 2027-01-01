@@ -46,7 +46,7 @@ function buildWarMessage(event, regs, config, styles, { unregistered = null } = 
   const section = (content, accessory) => new SectionBuilder().addTextDisplayComponents(textDisplay(content)).setButtonAccessory(accessory);
 
   // an all-empty bar reads like a rendering fault: before the first ✅ the line says so in words
-  const joinLine = `✅ **${stats.join}**/${stats.capacity} đi${stats.join ? `  ${progressBar(stats.join, stats.capacity)}` : ' · chưa ai đăng ký'}`;
+  const joinLine = `✅ **${stats.join}**/${stats.capacity} đi${stats.join ? `  ${progressBar(stats.join, stats.capacity)}` : stats.absent ? ' · chưa ai đi' : ' · chưa ai đăng ký'}`;
   const absentLine = `❌ ${stats.absent} vắng${stats.unregistered === null ? '' : ` · ⏳ ${stats.unregistered} chưa đăng ký`}`;
   const codes = classCodes(cfg.classes || defaults.classes); // two classes with the same initials get different codes
   // most players first (stable: equal counts keep the configured class order). The "⚠️ Thiếu … PT" lines are for the managers'
@@ -76,7 +76,7 @@ function buildWarMessage(event, regs, config, styles, { unregistered = null } = 
         ...((event.status === 'published' || event.status === 'done') && parseLineupUrl(event.lineupUrl) ? [linkButton(parseLineupUrl(event.lineupUrl), '📊 Đội hình')] : [])
       )
     );
-  if (open) container.addTextDisplayComponents(textDisplay('-# Trước giờ chốt đổi Tham gia / Vắng thoải mái.'));
+  if (open) container.addTextDisplayComponents(textDisplay('-# Đổi được tới giờ chốt.'));
   return v2Payload([container]);
 }
 

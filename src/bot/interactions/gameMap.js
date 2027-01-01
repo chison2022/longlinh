@@ -14,7 +14,7 @@ const { truncate } = require('../ui/common');
 const { escapeMarkdown } = require('discord.js');
 const { logEvent, ixCtx } = require('../../eventLog');
 
-const NO_ROSTER = 'Chưa có danh sách thành viên game. Bấm **📤 Cập nhật danh sách** ở màn "🎮 Thành viên game" trước.';
+const NO_ROSTER = 'Chưa có danh sách game. Gửi ở **🎮 Thành viên game → 📤 Cập nhật danh sách**.';
 const SHOWN_IN_NOTE = 5;
 const ROSTER_CHANGED = 'Danh sách game vừa được cập nhật — mở lại 🔗 Ghép tên.';
 const NAME_TAKEN = '⚠️ Tên game đã được ghép cho người khác. Mở lại 🔗 Ghép tên để xem cặp hiện tại.';
@@ -41,8 +41,7 @@ async function render(interaction, { page = 0, pick = null, mpage = 0, search = 
   if (!data) return interaction.editReply({ content: NO_ROSTER, components: [] });
   const names = new Map(data.infos.map((i) => [i.id, i.name]));
   const nameOf = (id) => names.get(id) || `<${id}>`;
-  const counts = gameRoster.linkCounts(data.match);
-  const totalLine = totals ? `📊 Khớp **${data.match.matched.length}/${data.roster.members.length}** (${counts.admin} ghép tay · ${counts.self} tự liên kết · ${counts.free} tên tự nhập)` : null;
+  const totalLine = totals ? `📊 Đã khớp **${data.match.matched.length}/${data.roster.members.length}**` : null;
   const view = buildMapView({
     roster: data.roster.members,
     match: data.match,

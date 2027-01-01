@@ -526,7 +526,7 @@ describe('matching, counts and the admin views', () => {
     const match = gameRoster.matchDiscord(members, people, maps);
     const view = buildMapView({ roster: members, match, mappings: maps, nameOf: (id) => `p${id}`, ver: 'abcdef12' });
     assertMessage(view);
-    assert.match(view.content, /ghép tay: \*\*1\*\* · tự liên kết: \*\*1\*\* · tên tự nhập: \*\*2\*\*/);
+    assert.match(view.content, /Còn lại: \*\*0\*\* tên game · \*\*0\*\* người Discord/);
     const menu = view.components.map((r) => r.toJSON().components[0]).find((c) => c.custom_id === 'adm:gmapdel');
     const labels = menu.options.map((o) => o.label);
     assert.equal(labels.length, 4);
@@ -543,8 +543,8 @@ describe('matching, counts and the admin views', () => {
     const match = gameRoster.matchDiscord(members, people, mk([['u1', 'A1', 'admin'], ['u2', 'B1', 'self'], ['u3', 'Ngoài', 'selfFree']]));
     const embed = buildEmbedForTest({ roster: { importedAt: new Date(), source: 's', members }, prev: null, match, diff: null }, guildConfigService.defaultConfig(GUILD), undefined);
     const text = JSON.stringify(embed.toJSON());
-    assert.match(text, /\(trong đó 1 ghép tay · 1 tự liên kết · 1 tên tự nhập\)/);
-    assert.match(text, /Tên tự nhập, không có trong danh sách game \(1\): Ngoài/);
+    assert.match(text, /Đã khớp: /);
+    assert.match(text, /Tên tự nhập, ngoài danh sách \(1\): Ngoài/);
   });
 });
 

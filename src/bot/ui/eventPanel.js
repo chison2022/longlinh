@@ -34,7 +34,7 @@ function buildEventPanel({ events = [], counts = new Map() } = {}) {
     .setAccentColor(EVENT_PANEL_COLOR)
     .addTextDisplayComponents(textDisplay(lines.join('\n')))
     .addActionRowComponents(new ActionRowBuilder().addComponents(button('ev:pmanage', '📋 Quản lý…')))
-    .addTextDisplayComponents(textDisplay('-# Sự kiện mới: quản lý đăng bài ở kênh đăng bài sự kiện, bot tự mở báo danh ngay dưới bài. Chỉ quản lý dùng được nút này.'));
+    .addTextDisplayComponents(textDisplay('-# Tạo sự kiện: đăng bài ở kênh đăng bài sự kiện, bot tự mở báo danh.'));
   return v2Payload([container]);
 }
 

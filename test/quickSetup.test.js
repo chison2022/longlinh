@@ -179,8 +179,8 @@ describe('runQuickSetup', () => {
     const res = await qs.runQuickSetup({}, guild, config, SUNDAY);
     assert.equal(writes[0].announceChannelId, undefined);
     assert.equal(writes[0].adminChannelId, undefined);
-    assert.match(res.lines[1], /^❌ Kênh thông báo: chưa có\. Tạo kênh #bang-chien/);
-    assert.match(res.lines[2], /^❌ Kênh admin: chưa có\. Tạo kênh #admin-bang/);
+    assert.match(res.lines[1], /^❌ Kênh thông báo: chưa có\. Tạo #bang-chien/);
+    assert.match(res.lines[2], /^❌ Kênh admin: chưa có\. Tạo #admin-bang/);
   });
   it('no member role: creates "Thành viên"; without Manage Roles it says so and retries on the next press', async () => {
     let guild = fullGuild({ roles: [] });
@@ -202,7 +202,7 @@ describe('runQuickSetup', () => {
     const patch = writes[0];
     assert.deepEqual(Object.keys(patch), ['quickSetup']);
     assert.equal(patch.quickSetup.eligible, false);
-    assert.match(res.lines.join('\n'), /đã được cài từ trước nên ⚡ không đổi role thành viên và lịch/);
+    assert.match(res.lines.join('\n'), /đã cài trước nên ⚡ giữ nguyên role thành viên và lịch/);
   });
   it('a step that wrote never runs again: a member role or an auto-open cleared later stays cleared', async () => {
     config = { ...config, quickSetup: { eligible: true, memberRole: 'x', schedule: 'y' } };

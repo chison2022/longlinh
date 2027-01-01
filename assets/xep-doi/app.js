@@ -811,8 +811,8 @@
   $('btn-copy').addEventListener('click', copyText);
 
   // ---------- start ----------
-  document.title = `Xếp đội · ${war.title}`;
-  $('war-title').textContent = `Xếp đội · ${war.title}`;
+  document.title = [`Xếp đội · ${war.title}`, DATA.guildName].filter(Boolean).join(' · ');
+  $('war-title').textContent = [`Xếp đội · ${war.title}`, DATA.guildName].filter(Boolean).join(' · ');
   $('war-when').textContent = `${war.when} · ${DATA.members.length} người báo danh`;
   load();
   render();

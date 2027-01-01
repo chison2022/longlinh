@@ -70,8 +70,7 @@ function buildPanel({ event = null, stats = null, game = null, roleEmpty = false
         button('adm:report', '📊 Báo cáo')
       )
     )
-    .addActionRowComponents(new ActionRowBuilder().addComponents(button('adm:settings', '⚙️ Cài đặt'), button('adm:offcfg', '🎚️ Ngưỡng')))
-    .addTextDisplayComponents(textDisplay('-# Chỉ quản lý dùng được các nút này.'));
+    .addActionRowComponents(new ActionRowBuilder().addComponents(button('adm:settings', '⚙️ Cài đặt'), button('adm:offcfg', '🎚️ Ngưỡng')));
   return v2Payload([container]);
 }
 
@@ -123,12 +122,13 @@ function buildGnSetupView(config, note, ctx = {}) {
     .setCustomId('setup:gnchan')
     .setPlaceholder('Kênh liên kết tên trong game')
     .setChannelTypes(ChannelType.GuildText);
-  if (config.gnChannelId) chan.setDefaultChannels(config.gnChannelId);
+  const gnChannel = config.gnChannelId || config.announceChannelId; // same default as 📌 Đăng tất cả
+  if (gnChannel) chan.setDefaultChannels(gnChannel);
   const lines = [
     '**🎮 Bảng liên kết tên trong game**',
-    'Thành viên tự chọn nhân vật của mình trong game ở bảng này (dùng lúc nào cũng được).',
-    config.gnChannelId ? channelLine('Kênh', config.gnChannelId, ctx.guild) : '⚠️ Kênh: _chưa chọn_',
-    config.gnPanelMessageId ? '✅ Bảng đã đăng. Bấm nút bên dưới để làm mới (hoặc đăng lại nếu bị xoá).' : 'Chưa đăng bảng.',
+    'Thành viên tự chọn nhân vật của mình ở bảng này.',
+    gnChannel ? channelLine(`Kênh${config.gnChannelId ? '' : ' (mặc định: kênh thông báo)'}`, gnChannel, ctx.guild) : '⚠️ Kênh: _chưa chọn_',
+    config.gnPanelMessageId ? '✅ Bảng đã đăng.' : 'Chưa đăng bảng.',
   ];
   if (note) lines.push('', note);
   return {
@@ -136,7 +136,7 @@ function buildGnSetupView(config, note, ctx = {}) {
     allowedMentions: { parse: [] },
     components: [
       new ActionRowBuilder().addComponents(chan),
-      new ActionRowBuilder().addComponents(button('setup:gnpost', '📌 Đăng / làm mới bảng liên kết tên', ButtonStyle.Success, !config.gnChannelId), button('setup:main', '↩ Quay lại')),
+      new ActionRowBuilder().addComponents(button('setup:gnpost', '📌 Đăng / làm mới bảng', ButtonStyle.Success, !gnChannel), button('setup:main', '↩ Quay lại')),
     ],
   };
 }
@@ -146,16 +146,17 @@ function buildGnSetupView(config, note, ctx = {}) {
 function buildMailSetupView(config, note, ctx = {}) {
   const inboxId = config.mailInboxChannelId || config.adminChannelId;
   const chan = new ChannelSelectMenuBuilder().setCustomId('setup:mbchan').setPlaceholder('Kênh đặt bảng hòm thư (thành viên thấy nút gửi)').setChannelTypes(ChannelType.GuildText);
-  if (config.mailChannelId) chan.setDefaultChannels(config.mailChannelId);
+  const mailChannel = config.mailChannelId || config.announceChannelId; // same default as 📌 Đăng tất cả
+  if (mailChannel) chan.setDefaultChannels(mailChannel);
   const inbox = new ChannelSelectMenuBuilder().setCustomId('setup:mbinbox').setPlaceholder('Kênh nhận thư (quản lý đọc), mặc định = kênh admin').setChannelTypes(ChannelType.GuildText);
   if (inboxId) inbox.setDefaultChannels(inboxId);
   const lines = [
     '**📮 Hòm thư góp ý**',
-    'Thành viên gửi góp ý (có thể ẩn danh) từ bảng này. Thư hiện ở kênh nhận thư để quản lý xem và trả lời.',
-    config.mailChannelId ? channelLine('Kênh bảng', config.mailChannelId, ctx.guild) : '⚠️ Kênh bảng: _chưa chọn_',
+    'Thành viên gửi góp ý (có thể ẩn danh). Quản lý đọc và trả lời ở kênh nhận thư.',
+    mailChannel ? channelLine(`Kênh bảng${config.mailChannelId ? '' : ' (mặc định: kênh thông báo)'}`, mailChannel, ctx.guild) : '⚠️ Kênh bảng: _chưa chọn_',
     inboxId ? channelLine(`Kênh nhận thư${config.mailInboxChannelId ? '' : ' (= kênh admin)'}`, inboxId, ctx.guild, CARD_PERMISSIONS) : '⚠️ Kênh nhận thư: _chưa chọn_ (và chưa có kênh admin)',
-    ctx.mailReady ? `🔑 Thư ẩn danh: sẵn sàng${ctx.mailFingerprint ? ` · dấu vân tay khoá: \`${ctx.mailFingerprint}\` (so với lúc chạy mail:keygen)` : ''}` : '⚠️ Thư ẩn danh: chưa bật (chưa có config/mailbox-public.pem, chủ bot chạy `npm run mail:keygen`). Gửi kèm tên vẫn dùng được.',
-    config.mailPanelMessageId ? '✅ Bảng đã đăng. Bấm nút bên dưới để làm mới (hoặc đăng lại nếu bị xoá).' : 'Chưa đăng bảng.',
+    ctx.mailReady ? `🔑 Thư ẩn danh: sẵn sàng${ctx.mailFingerprint ? ` · khoá \`${ctx.mailFingerprint}\`` : ''}` : '⚠️ Thư ẩn danh: chưa bật (chủ bot chạy `npm run mail:keygen`). Gửi kèm tên vẫn được.',
+    config.mailPanelMessageId ? '✅ Bảng đã đăng.' : 'Chưa đăng bảng.',
   ];
   if (note) lines.push('', note);
   return {
@@ -164,7 +165,7 @@ function buildMailSetupView(config, note, ctx = {}) {
     components: [
       new ActionRowBuilder().addComponents(chan),
       new ActionRowBuilder().addComponents(inbox),
-      new ActionRowBuilder().addComponents(button('setup:mbpost', '📌 Đăng / làm mới bảng hòm thư', ButtonStyle.Success, !config.mailChannelId || !inboxId), button('setup:main', '↩ Quay lại')),
+      new ActionRowBuilder().addComponents(button('setup:mbpost', '📌 Đăng / làm mới bảng', ButtonStyle.Success, !mailChannel || !inboxId), button('setup:main', '↩ Quay lại')),
     ],
   };
 }
@@ -185,11 +186,11 @@ function buildEventSetupView(config, note, ctx = {}) {
       : channelLine('Kênh đăng bài sự kiện', config.eventWatchChannelId, ctx.guild);
   const lines = [
     '**🎉 Sự kiện**',
-    '• Quản lý đăng bài sự kiện ở kênh đăng bài: bot trả lời ngay dưới bài bằng thẻ điểm danh (✅ / ❌ và số người đã tick). Bài có ghi giờ thì bot tự nhắc và tự chốt theo giờ đó; không ghi giờ thì quản lý tự bấm chốt.',
-    '• Bảng quản lý ở kênh quản lý sự kiện: xem, sửa, chốt, huỷ, nhắc các sự kiện đang mở.',
+    'Quản lý đăng bài ở kênh đăng bài, bot mở điểm danh ngay dưới bài.',
+    '-# Bài có ghi giờ thì bot tự nhắc và tự chốt.',
     watchLine,
     adminId ? channelLine(`Kênh quản lý sự kiện${config.eventAdminChannelId ? '' : ' (mặc định: kênh admin)'}`, adminId, ctx.guild) : '⚠️ Kênh quản lý sự kiện: _chưa chọn_ (và chưa có kênh admin)',
-    config.eventPanelMessageId ? '✅ Bảng quản lý đã đăng. Bấm nút bên dưới để làm mới (hoặc đăng lại nếu bị xoá).' : 'Chưa đăng bảng quản lý.',
+    config.eventPanelMessageId ? '✅ Bảng quản lý đã đăng.' : 'Chưa đăng bảng quản lý.',
   ];
   if (note) lines.push('', note);
   return {
@@ -198,7 +199,7 @@ function buildEventSetupView(config, note, ctx = {}) {
     components: [
       new ActionRowBuilder().addComponents(watch),
       new ActionRowBuilder().addComponents(admin),
-      new ActionRowBuilder().addComponents(button('setup:evpost', '📌 Đăng / làm mới bảng quản lý sự kiện', ButtonStyle.Success, !adminId), button('setup:main', '↩ Quay lại')),
+      new ActionRowBuilder().addComponents(button('setup:evpost', '📌 Đăng / làm mới bảng', ButtonStyle.Success, !adminId), button('setup:main', '↩ Quay lại')),
     ],
   };
 }
@@ -217,17 +218,15 @@ function buildGateSetupView(config, note, ctx = {}) {
   if (config.guestRoleId) guest.setDefaultRoles(config.guestRoleId);
   const lines = [
     '**🚪 Cổng vào người mới**',
-    '• Người mới chỉ thấy kênh cổng vào. Quyền kênh bạn tự chỉnh, bot không đụng.',
-    '• Họ bấm ⚔️ Xin vào bang rồi nhập tên nhân vật.',
-    '• Tên có trong danh sách game: bot tự duyệt, cấp role thành viên + role phái. Quản lý nhận thẻ có nút ↩️ Thu hồi.',
-    '• Tên tự gõ: chờ quản lý duyệt.',
-    config.guestRoleId ? `🤝 Vào làm khách: **BẬT** (ai bấm cũng tự nhận role <@&${config.guestRoleId}>, không cần duyệt). Bấm 📌 để bảng cổng vào hiện nút.` : '🤝 Vào làm khách: **TẮT** (chọn role khách bên dưới để bật)',
-    config.gateAutoApprove !== false ? '🤖 Tự duyệt: **BẬT** (tên có trong danh sách game vào ngay)' : '✋ Tự duyệt: **TẮT** (mọi yêu cầu chờ quản lý duyệt)',
-    isOn(config, 'gate') ? '🟢 Cổng đang **BẬT**' : '⚪ Cổng đang **TẮT** (bảng vẫn dùng được khi đã đăng, nhưng nút báo cổng đang tắt; bật lại ở 🧩 Tính năng)',
+    config.gateAutoApprove !== false ? 'Người mới bấm ⚔️ Xin vào bang. Tên có trong danh sách game thì vào ngay, còn lại quản lý duyệt.' : 'Người mới bấm ⚔️ Xin vào bang, quản lý duyệt.',
+    '-# Quyền kênh bạn tự chỉnh.',
+    config.guestRoleId ? `🤝 Vào làm khách: **BẬT** (tự nhận <@&${config.guestRoleId}>, không cần duyệt)` : '🤝 Vào làm khách: **TẮT** (chọn role khách để bật)',
+    config.gateAutoApprove !== false ? '🤖 Tự duyệt: **BẬT** (tên có trong danh sách game vào ngay)' : '✋ Tự duyệt: **TẮT** (quản lý duyệt tất cả)',
+    isOn(config, 'gate') ? '🟢 Cổng đang **BẬT**' : '⚪ Cổng đang **TẮT** (bật lại ở 🧩 Tính năng)',
     config.gateChannelId ? channelLine('Kênh cổng vào', config.gateChannelId, ctx.guild) : '⚠️ Kênh cổng vào: _chưa chọn_',
     adminId ? channelLine(`Kênh nhận yêu cầu${config.gateAdminChannelId ? '' : ' (= kênh admin)'}`, adminId, ctx.guild, CARD_PERMISSIONS) : '⚠️ Kênh nhận yêu cầu: _chưa chọn_ (và chưa có kênh admin)',
     `✏️ Lời chào: thành viên ${config.gateWelcomeMember ? 'tuỳ chỉnh' : 'mặc định'}${config.gateGuildName ? `, tên bang "${truncate(config.gateGuildName, 40)}"` : ''}`,
-    config.gatePanelMessageId ? '✅ Bảng đã đăng. Bấm nút bên dưới để làm mới (hoặc đăng lại nếu bị xoá).' : 'Chưa đăng bảng.',
+    config.gatePanelMessageId ? '✅ Bảng đã đăng.' : 'Chưa đăng bảng.',
     '',
     '**Kiểm tra**',
     ...(ctx.health || []).map((h) => (/^(-#|ℹ️)/.test(h.text) ? h.text : `${h.ok ? '✅' : '⚠️'} ${h.text}`)),
@@ -245,7 +244,7 @@ function buildGateSetupView(config, note, ctx = {}) {
         button('setup:gatewelcome', '✏️ Lời chào'),
         button('setup:gateauto', config.gateAutoApprove !== false ? '✋ Tắt tự duyệt' : '🤖 Bật tự duyệt'),
         button('setup:gatetoggle', isOn(config, 'gate') ? '⏸ Tắt cổng' : '▶ Bật cổng', isOn(config, 'gate') ? ButtonStyle.Danger : ButtonStyle.Success),
-        button('setup:gatepost', '📌 Đăng / làm mới bảng cổng vào', ButtonStyle.Success, !config.gateChannelId),
+        button('setup:gatepost', '📌 Đăng / làm mới bảng', ButtonStyle.Success, !config.gateChannelId),
         button('setup:main', '↩ Quay lại')
       ),
     ],
@@ -262,8 +261,8 @@ function buildFeaturesSetupView(config, note) {
     .addOptions(FEATURES.map((f) => ({ label: f.label, value: f.key, description: truncate(f.desc, 100), emoji: { name: f.emoji }, default: isOn(config, f.key) })));
   const lines = [
     '**🧩 Tính năng**',
-    'Bật những gì bang bạn dùng, tắt phần còn lại: nút, nhắc và thông báo của tính năng tắt sẽ ẩn / ngừng (dữ liệu cũ vẫn còn).',
-    'Luôn bật: đăng ký bang chiến, 🎯 Vai trò, phái, 📋 danh sách, 👥 chưa đăng ký + nhắc, 📢 công bố, 🎮 liên kết tên + thành viên game, 📊 Báo cáo, 👥 quân số.',
+    'Tắt phần bang không dùng (dữ liệu vẫn giữ).',
+    '-# Bang chiến, thành viên game, báo cáo luôn bật.',
     `Đang bật: ${enabledLine(config)}`,
   ];
   if (note) lines.push('', note);
@@ -284,8 +283,8 @@ function buildAdvancedSetupView(config, note) {
   const off = [['mailbox', '📮'], ['events', '🎉'], ['gate', '🚪'], ['voiceHang', '🎧']].filter(([key]) => !isOn(config, key)).map(([, emoji]) => emoji);
   const lines = [
     '**⚙️ Nâng cao**',
-    'Chỉ cần khi muốn kênh riêng cho từng bảng. 📌 Đăng tất cả đã dùng kênh mặc định (kênh thông báo / kênh admin).',
-    ...(off.length ? [`Muốn thêm ${off.join(' / ')} ở đây: bật ở 🧩 Tính năng trước.`] : []),
+    'Kênh riêng cho từng bảng.',
+    ...(off.length ? [`-# ${off.join(' ')}: bật ở 🧩 Tính năng.`] : []),
   ];
   if (note) lines.push('', note);
   return { content: truncate(lines.join('\n'), 2000), allowedMentions: { parse: [] }, components: [row, new ActionRowBuilder().addComponents(button('setup:main', '↩ Quay lại'))] };
@@ -300,7 +299,8 @@ function buildVoiceSetupView(config, note, ctx = {}) {
   if (config.hangChannelId) chan.setDefaultChannels(config.hangChannelId);
   const lines = [
     '**🎧 Treo voice**',
-    'Bot vào ngồi sẵn trong kênh voice đã chọn (tắt mic, tắt loa) và tự vào lại khi bị kéo ra hay mất kết nối. Bot cần quyền Xem kênh + Kết nối ở kênh đó.',
+    'Bot ngồi sẵn trong kênh đã chọn và tự vào lại.',
+    '-# Cần quyền Xem kênh + Kết nối.',
     config.hangChannelId ? channelLine('Kênh', config.hangChannelId, ctx.guild, VOICE_PERMISSIONS) : '⚠️ Kênh: _chưa chọn_',
   ];
   if (ctx.voiceStatus) lines.push(ctx.voiceStatus);
@@ -319,11 +319,9 @@ function buildVoiceSetupView(config, note, ctx = {}) {
 function buildIntroView(note) {
   const lines = [
     '**Cài đặt bot bang hội**',
-    'Bấm **⚡ Cài nhanh**, bot tự làm hết những gì làm được:',
-    '• tìm kênh thông báo bang chiến và kênh admin theo tên (không tự tạo kênh: thiếu kênh nào bot sẽ nói cần tạo kênh gì)',
-    '• tìm role thành viên theo tên, không có thì tạo; tạo role cho các phái còn thiếu',
-    '• bật tự mở đăng ký bang chiến T2 12:00 và đăng các bảng',
-    'Muốn tự chọn từng mục thì bấm **✏️ Tự chọn**. Cài xong vẫn sửa được ở /setup.',
+    '**⚡ Cài nhanh**: bot tìm kênh, tìm hoặc tạo role (thành viên, phái), đăng các bảng, mở đăng ký mỗi T2 12:00.',
+    '**✏️ Tự chọn**: chọn từng mục.',
+    '-# Bot không tự tạo kênh. Sửa lại được ở /setup.',
   ];
   if (note) lines.push('', note);
   return {
@@ -379,25 +377,25 @@ function buildSetupView(config, note, ctx = {}) {
     ...(botRoles.length ? [`⚠️ Role quản lý là role của bot: ${botRoles.map((id) => `<@&${id}>`).join(' ')}. Hãy chọn role gán cho người.`] : []),
     config.memberRoleId
       ? ctx.memberCount === 0
-        ? `⚠️ Role thành viên chưa có ai: <@&${config.memberRoleId}> (0 người)`
+        ? `⚠️ Role thành viên chưa có ai: <@&${config.memberRoleId}>`
         : `✅ Role thành viên: <@&${config.memberRoleId}>${memberCount}`
-      : '⚠️ Role thành viên: _chưa chọn_ (không đếm / nhắc được người chưa đăng ký)',
+      : '⚠️ Role thành viên: _chưa chọn_ (không nhắc được người chưa đăng ký)',
   ];
   if (ctx.classRoles) {
     const { total, missing } = ctx.classRoles;
     const MAX_NAMES = 8;
     const names = missing.slice(0, MAX_NAMES).join(', ') + (missing.length > MAX_NAMES ? ` và ${missing.length - MAX_NAMES} phái khác` : '');
     lines.push(missing.length
-      ? `${isOn(config, 'gate') ? '⚠️' : 'ℹ️'} Role phái: ${total - missing.length}/${total} phái có role trùng tên (chưa có: ${names}). Không có role thì thành viên tự chọn phái lúc đăng ký${isOn(config, 'gate') ? ', và 🚪 Cổng vào không cấp được role phái' : ''}. Bấm ⚡ Cài nhanh để bot tạo, hoặc tự tạo role trùng tên. Danh sách phái sửa ở bảng điều khiển → ⚙️ Cài đặt`
-      : `✅ Role phái: đủ ${total}/${total} phái có role trùng tên`);
+      ? `${isOn(config, 'gate') ? '⚠️' : 'ℹ️'} Role phái: ${total - missing.length}/${total} (thiếu: ${names}). Bấm ⚡ Cài nhanh để bot tạo${isOn(config, 'gate') ? '; thiếu thì 🚪 Cổng vào không cấp được' : ''}.`
+      : `✅ Role phái: đủ ${total}/${total}`);
   }
   if (ctx.schedule) {
     const { war, open, ping } = ctx.schedule;
     lines.push(open
       ? `${config.announceChannelId ? '✅' : '⚠️'} Bang chiến: ${war}, tự mở đăng ký ${open}${ping ? ' (tag role thành viên)' : ''}${config.announceChannelId ? '' : ' (cần kênh thông báo)'}`
-      : `⚠️ Bang chiến: ${war}, tự mở đăng ký **TẮT**: bot không tự tạo bang chiến. Bật ở bảng điều khiển → ⚙️ Cài đặt, ô "Tự mở đăng ký" (vd: T2 12:00), hoặc mỗi tuần bấm ⚔️ Tạo bang chiến`);
+      : `⚠️ Bang chiến: ${war}, tự mở đăng ký **TẮT**. Bật ở bảng điều khiển → ⚙️ Cài đặt.`);
   }
-  if (!config.panelMessageId || !config.panelChannelId) lines.push('⚠️ Bảng điều khiển: chưa đăng (chọn 2 kênh rồi bấm 📌 Đăng tất cả)');
+  if (!config.panelMessageId || !config.panelChannelId) lines.push('⚠️ Bảng điều khiển: chưa đăng (chọn 2 kênh rồi 📌 Đăng tất cả)');
   else if (config.adminChannelId && config.panelChannelId !== config.adminChannelId) lines.push(`⚠️ Bảng điều khiển: đang ở <#${config.panelChannelId}>, khác kênh admin. Bấm 📌 Đăng tất cả để chuyển sang`);
   else lines.push(`✅ Bảng điều khiển: đã đăng ở <#${config.panelChannelId}>`);
   lines.push(`Tính năng đang bật: ${enabledLine(config)}`);

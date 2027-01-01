@@ -346,7 +346,7 @@ describe('buildEventsView (manager)', () => {
   it('nothing open: a hint on how events are made now, no select, no button', () => {
     const v2 = assertV2Message(buildEventsView({ events: [] }));
     assert.match(v2.text, /Chưa có sự kiện nào đang mở/);
-    assert.match(v2.text, /-# Sự kiện mới: quản lý đăng bài ở kênh đăng bài sự kiện/);
+    assert.match(v2.text, /-# Tạo sự kiện: đăng bài ở kênh đăng bài sự kiện/);
     assert.deepEqual(idsOf(v2), []);
   });
   it('a selected open event: ✏️ 🔒 ❌ 📣 📋 and a link button', () => {

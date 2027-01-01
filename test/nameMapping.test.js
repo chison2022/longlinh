@@ -219,7 +219,7 @@ describe('🔗 Ghép tên (adm:gmap*)', () => {
     assert.deepEqual(setCalls[0][1].map((x) => [x.discordId, x.gameName]), [[sid(5), 'Chỉ Game']]);
     const reply = lastReply(done);
     assert.match(reply.content, /Đã ghép 1 cặp: Chỉ Game ⇄ Người lạ/);
-    assert.match(reply.content, /📊 Khớp \*\*2\/4\*\* \(1 ghép tay · 0 tự liên kết · 0 tên tự nhập\)/); // Kelo auto + 1 manual, of 4 game names
+    assert.match(reply.content, /📊 Đã khớp \*\*2\/4\*\*/); // Kelo auto + 1 manual, of 4 game names
     assert.ok(ids(reply).includes('adm:gmap:g'));
     assert.equal(panelRefreshed.length, 1);
   });
@@ -274,7 +274,7 @@ describe('🔗 Ghép tên (adm:gmap*)', () => {
   it('after removing a pair the step view shows the new totals and the way back to 🎮 Thành viên game re-renders it fresh', async () => {
     mappings = new Map([[sid(5), 'Chỉ Game']]);
     const del = lastReply(await press(['adm', 'gmapdel'], { values: [sid(5)] }));
-    assert.match(del.content, /📊 Khớp \*\*1\/4\*\* \(0 ghép tay · 0 tự liên kết · 0 tên tự nhập\)/);
+    assert.match(del.content, /📊 Đã khớp \*\*1\/4\*\*/);
     const log = await press(['adm', 'gmap', 'g']);
     assert.deepEqual(log[0], ['deferUpdate']);
     const back = lastReply(log);
@@ -345,7 +345,7 @@ describe('🔗 Ghép tên (adm:gmap*)', () => {
   it('no roster yet: a hint instead of the step view', async () => {
     latest = null;
     const log = await press(['adm', 'gmap']);
-    assert.match(lastReply(log).content, /Chưa có danh sách thành viên game/);
+    assert.match(lastReply(log).content, /Chưa có danh sách game/);
   });
   it('a re-upload between the render and the click saves nothing (menus carry the roster version)', async () => {
     const view = lastReply(await press(['adm', 'gmap']));
@@ -399,9 +399,9 @@ describe('🔗 Ghép tên (adm:gmap*)', () => {
     mappings = new Map([[sid(1), 'Cabät'], [sid(5), 'Đã Rời']]);
     const log = await press(['adm', 'game']);
     const embed = JSON.stringify(lastReply(log).embeds[0].toJSON());
-    assert.match(embed, /Khớp tên Discord: \*\*2\/4\*\* \(trong đó 1 ghép tay · 0 tự liên kết · 0 tên tự nhập\)/); // Cabät by hand + Kelo by name
-    assert.match(embed, /Ghép tên cũ/);
-    assert.match(embed, /Tên Discord khác tên game \(2\)/);
+    assert.match(embed, /Đã khớp: \*\*2\/4\*\*/); // Cabät by hand + Kelo by name
+    assert.match(embed, /Tên đã ghép không còn trong game/);
+    assert.match(embed, /Chưa khớp \(2\)/);
     const buttons = lastReply(log).components[0].toJSON().components.map((c) => c.custom_id);
     assert.ok(buttons.includes('adm:gmap'));
   });

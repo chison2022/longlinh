@@ -118,7 +118,7 @@ describe('buildOffNotice', () => {
     assert.ok(v2.text.includes(`• **An** — off 6 ngày · <@${sid(1)}>\n`));
     assert.ok(v2.text.includes(`• **Phúc** — off 9 ngày · <@${sid(2)}>`));
     assert.ok(!v2.text.includes('🙋') && !v2.text.includes('xin nghỉ') && !v2.text.includes('hết hạn'), 'no leave marker, no exclusion section');
-    assert.ok(v2.text.includes('-# Theo luật bang: off không báo quá 5 ngày thì mời ra khỏi bang. Bot không tự kick — kiểm tra trước.'));
+    assert.ok(v2.text.includes('-# Luật bang: off không báo quá 5 ngày thì mời ra. Kiểm tra trước.'));
     assert.deepEqual(v2.buttons.map((b) => [b.custom_id, b.label]), [[`adm:offok:${ROSTER}`, '✅ Đã xử lý']]);
   });
   it('the title follows the threshold', () => {
@@ -356,7 +356,7 @@ describe('adm:offok / adm:offcfg', () => {
     const c = payload.components[0].toJSON();
     assert.equal(c.accent_color, 0x2ecc71);
     const text = JSON.stringify(c);
-    assert.ok(text.includes('Bình') && text.includes('Bot không tự kick'));
+    assert.ok(text.includes('Bình') && text.includes('Kiểm tra trước'));
     assert.match(text, new RegExp(`✅ <@${sid(900)}> đã xử lý <t:\\d+:R>`));
     assert.ok(!text.includes('custom_id'), 'no buttons');
   });

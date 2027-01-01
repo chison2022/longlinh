@@ -173,9 +173,9 @@ describe('war:tk member panel', () => {
       msg.content,
       [
         '🔗 Nhóm Tuyến Khiên · nhóm của bạn: chỉ mình bạn',
-        '① Chọn tối đa 5 người đã có Nhất Tuyến Khiên với bạn (hảo cảm ≥3000)',
-        '② Nếu bạn đang trang bị nội tại Nhất Tuyến Khiên → bấm 🛡️',
-        '-# Bỏ chọn ai thì liên kết với người đó bị gỡ cả hai phía.',
+        'Chọn người đã có Nhất Tuyến Khiên với bạn (tối đa 5, hảo cảm ≥3000).',
+        'Đang trang bị nội tại thì bấm 🛡️.',
+        '-# Bỏ chọn ai = gỡ liên kết hai chiều.',
       ].join('\n')
     );
     assert.ok(!compIds(msg).flat().some((id) => id.includes('tkaccept')), 'no accept flow');
@@ -270,7 +270,7 @@ describe('war:tk member panel', () => {
     members = [{ discordId: sid(2), links: [ME] }, { discordId: ME, links: [sid(9)] }];
     const msg = last(await press('tk'));
     assert.deepEqual(msg.components[0].toJSON().components[0].default_values.map((d) => d.id), [sid(9), sid(2)]);
-    assert.match(msg.content, /liên kết với người đó bị gỡ cả hai phía/);
+    assert.match(msg.content, /gỡ liên kết hai chiều/);
   });
   it('tkclear removes my links in both directions', async () => {
     members = [{ discordId: ME, links: [sid(2)] }, { discordId: sid(3), links: [ME, sid(9)] }, { discordId: sid(2), links: [] }];

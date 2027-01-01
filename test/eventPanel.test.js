@@ -95,7 +95,7 @@ describe('the /setup 🎉 Sự kiện sub-view', () => {
     const { rows } = assertMessage(v);
     assert.deepEqual(rows.map((r) => r.components.map((c) => c.custom_id)), [['setup:evwatch'], ['setup:evadmin'], ['setup:evpost', 'setup:main']]);
     assert.equal(rows[2].components[0].disabled, true, 'no event / admin channel to post the panel in');
-    assert.equal(rows[2].components[0].label, '📌 Đăng / làm mới bảng quản lý sự kiện');
+    assert.equal(rows[2].components[0].label, '📌 Đăng / làm mới bảng');
     assert.equal(rows[2].components[1].label, '↩ Quay lại');
     assert.deepEqual(v.allowedMentions, { parse: [] });
   });
@@ -237,7 +237,7 @@ describe('buildEventPanel', () => {
     const v2 = assertV2Message(buildEventPanel());
     assert.match(v2.text, /### 📅 Quản lý sự kiện/);
     assert.match(v2.text, /Chưa có sự kiện nào sắp tới\./);
-    assert.match(v2.text, /-# Sự kiện mới: quản lý đăng bài ở kênh đăng bài sự kiện, bot tự mở báo danh ngay dưới bài\. Chỉ quản lý dùng được nút này\./);
+    assert.match(v2.text, /-# Tạo sự kiện: đăng bài ở kênh đăng bài sự kiện, bot tự mở báo danh\./);
     assert.deepEqual(v2.buttons.map((b) => [b.custom_id, b.label]), [['ev:pmanage', '📋 Quản lý…']]);
     assert.ok(!v2.buttons.some((b) => b.disabled));
   });

@@ -175,7 +175,7 @@ async function run(client, guild, config, now, ctx) {
     } else if (hidden) {
       bad.push(`❌ Kênh thông báo: thấy <#${hidden.id}> nhưng thành viên chưa xem được. Mở quyền Xem kênh cho ${memberRole ? `<@&${memberRole.id}>` : '@everyone (hoặc chọn role thành viên trước)'} rồi bấm ⚡ lại, hoặc chọn tay ở ô Kênh thông báo`);
     } else {
-      bad.push('❌ Kênh thông báo: chưa có. Tạo kênh #bang-chien (mọi thành viên xem được, bot gửi tin được) rồi bấm ⚡ Cài nhanh lại');
+      bad.push('❌ Kênh thông báo: chưa có. Tạo #bang-chien (thành viên xem được, bot gửi tin được) rồi bấm ⚡ lại');
     }
   }
   if (!config.adminChannelId) {
@@ -183,7 +183,7 @@ async function run(client, guild, config, now, ctx) {
     if (channel) {
       patch.adminChannelId = channel.id;
     } else {
-      bad.push('❌ Kênh admin: chưa có. Tạo kênh #admin-bang (ẩn với @everyone, chỉ quản lý xem được, bot gửi tin được) rồi bấm ⚡ Cài nhanh lại');
+      bad.push('❌ Kênh admin: chưa có. Tạo #admin-bang (ẩn với @everyone, bot xem và gửi tin được) rồi bấm ⚡ lại');
     }
   }
 
@@ -247,7 +247,7 @@ async function run(client, guild, config, now, ctx) {
   }
 
   if (!quick.eligible && (!fresh.memberRoleId || (fresh.schedule && !fresh.schedule.enabled))) {
-    info.push('ℹ️ Server này đã được cài từ trước nên ⚡ không đổi role thành viên và lịch tự mở đăng ký: chọn role ở ô Role thành viên, lịch ở bảng điều khiển → ⚙️ Cài đặt');
+    info.push('ℹ️ Server đã cài trước nên ⚡ giữ nguyên role thành viên và lịch (sửa ở /setup và ⚙️ Cài đặt)');
   }
   if (!(fresh.adminRoleIds || []).length) {
     const hints = managerHints(guild);

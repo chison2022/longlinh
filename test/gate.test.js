@@ -335,6 +335,13 @@ describe('config defaults and the welcome texts', () => {
     assert.ok(bare.includes('<#c-gn>') && !bare.includes('<#c-war>') && !bare.includes('<#c-mail>') && !bare.includes('<#c-ev>'));
     assert.ok(!/<#/.test(gateService.defaultWelcomeMember({ ...guildConfigService.defaultConfig(GUILD) }, { name: 'X' })));
   });
+  it('the name-link / event lines follow where the panels really are; a switched-off feature has no line', () => {
+    const quick = { ...config, gnChannelId: null, gnPanelChannelId: 'c-posted', eventChannelId: null, eventWatchChannelId: 'c-watch' };
+    const text = gateService.defaultWelcomeMember(quick, { name: 'X' });
+    assert.ok(text.includes('<#c-posted>') && text.includes('<#c-watch>'));
+    const off = gateService.defaultWelcomeMember({ ...quick, features: { events: false, mailbox: false } }, { name: 'X' });
+    assert.ok(!off.includes('<#c-watch>') && !off.includes('<#c-mail>'));
+  });
   it('the war line uses the guild schedule (not a hard-coded day); no schedule = no time', () => {
     assert.match(gateService.defaultWelcomeMember({ ...config, schedule: { warDay: 0, warTime: '20:00' } }, { name: 'X' }), /bang chiến \(CN 20:00\) ở <#c-war>/);
     assert.match(gateService.defaultWelcomeMember({ ...config, schedule: undefined }, { name: 'X' }), /bang chiến ở <#c-war>/);

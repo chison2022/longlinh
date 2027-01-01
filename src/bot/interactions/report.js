@@ -77,7 +77,7 @@ async function onReport(interaction, config, { fetchFn = globalThis.fetch, now =
     });
     const file = new AttachmentBuilder(Buffer.from(html, 'utf8'), { name: fileNameOf(now) });
     logEvent('admin', 'report', { ...ixCtx(interaction), bytes: Buffer.byteLength(html, 'utf8'), complete });
-    const lines = [`📊 **Báo cáo** lúc ${formatLocalDateTime(now)}. Tải file về rồi mở bằng trình duyệt (chạy offline, số liệu đứng yên tại lúc tạo).`, '-# Muốn sửa: trong file bấm ✏️ Sửa dữ liệu, xong bấm 📤 Xuất thay đổi rồi quay lại đây bấm 📥 Nạp thay đổi và chọn file vừa tải.'];
+    const lines = [`📊 **Báo cáo** lúc ${formatLocalDateTime(now)}. Tải file, mở bằng trình duyệt.`, '-# Sửa dữ liệu trong file rồi gửi lại bằng 📥 Nạp thay đổi.'];
     if (!complete) lines.push(MEMBERS_WARNING);
     return interaction.editReply({ content: lines.join('\n'), files: [file], components: [importRow()], allowedMentions: { parse: [] } });
   } catch (err) {

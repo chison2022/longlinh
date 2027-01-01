@@ -20,7 +20,7 @@ const NEW_GUILD_DEFAULTS = Object.freeze({
 // emoji / label / short description for the 🧩 Tính năng select; `setup` = the extra setup the feature needs once it is turned on (null = none).
 const FEATURES = [
   { key: 'tuyenKhien', emoji: '🛡', label: 'Tuyến Khiên', desc: 'Nút chọn nhóm Tuyến Khiên trên thẻ bang chiến', setup: null },
-  { key: 'events', emoji: '🎉', label: 'Sự kiện', desc: 'Sự kiện bang ngoài bang chiến (thẻ, nhắc, chốt)', setup: '🎉 Sự kiện: bảng quản lý đăng ở kênh admin (hoặc chọn kênh riêng ở ⚙️ Nâng cao → 🎉 Sự kiện).' },
+  { key: 'events', emoji: '🎉', label: 'Sự kiện', desc: 'Sự kiện bang ngoài bang chiến (thẻ, nhắc, chốt)', setup: '🎉 Sự kiện: chọn kênh đăng bài ở ⚙️ Nâng cao → 🎉 Sự kiện.' },
   { key: 'mailbox', emoji: '📮', label: 'Hòm thư', desc: 'Thành viên gửi góp ý, có thể ẩn danh', setup: '📮 Hòm thư: thư hiện ở kênh admin; thư ẩn danh cần khoá (chủ bot chạy npm run mail:keygen).' },
   { key: 'gate', emoji: '🚪', label: 'Cổng vào', desc: 'Người mới nhập tên game: có trong danh sách thì bot tự duyệt và cấp role', setup: '🚪 Cổng vào cần kênh cổng vào và role Thành viên: vào ⚙️ Nâng cao → 🚪 Cổng vào.' },
   { key: 'voiceHang', emoji: '🎧', label: 'Treo voice', desc: 'Bot ngồi sẵn trong 1 kênh voice (tắt mic, tắt loa)', setup: '🎧 Treo voice: chọn kênh ở ⚙️ Nâng cao → 🎧 Treo voice.' },

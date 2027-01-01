@@ -10,7 +10,7 @@ const TEXT_BUDGET = V2_TEXT_LIMIT - 500; // the whole message is one 4000-char t
 const ORANGE = 0xe67e22;
 
 const title = (days) => `### 😴 Off game quá ${days} ngày`;
-const note = (days) => `-# Theo luật bang: off không báo quá ${days} ngày thì mời ra khỏi bang. Bot không tự kick — kiểm tra trước.`;
+const note = (days) => `-# Luật bang: off không báo quá ${days} ngày thì mời ra. Kiểm tra trước.`;
 
 // A game name is user text: no markdown, and nothing that looks like a mention.
 const safeName = (s) => safeText(s, NAME_MAX);

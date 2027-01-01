@@ -93,7 +93,7 @@ async function onExport(interaction, config, { fetchFn = globalThis.fetch, now =
   if (!joiners.length) return interaction.editReply(TEXTS.nobody);
   try {
     const classes = await classesOf(interaction.guild, config, fetchFn);
-    const data = buildExportData({ war: event, joiners, classes, layout: layoutOf(config), needs: [defaults.healerClass, defaults.tankClass], linkGroups: joinerList.linkGroupsOf(joiners) });
+    const data = buildExportData({ war: event, joiners, classes, layout: layoutOf(config), needs: [defaults.healerClass, defaults.tankClass], linkGroups: joinerList.linkGroupsOf(joiners), guildName: config.gateGuildName || (interaction.guild && interaction.guild.name) || '' });
     const html = buildHtml(data);
     const file = new AttachmentBuilder(Buffer.from(html, 'utf8'), { name: fileNameOf(event) });
     logEvent('admin', 'reg_export', { ...ixCtx(interaction), eid: String(event._id), joiners: joiners.length, status: event.status });
