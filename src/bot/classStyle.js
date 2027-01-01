@@ -1,7 +1,8 @@
-// Per-class look: server emoji, role colour, plain name. The guild is only READ (roles + emojis); another bot hands out roles.
-const { normalizeName, classId } = require('../services/registrationService');
+// Per-class look: emoji and plain name. The emoji is the bot's own class icon (classIcons.js), else a server emoji, else unicode.
+const { classId } = require('../services/registrationService');
 const { plainClass } = require('../services/lineupStyle');
 const defaults = require('../../config/defaults');
+const { botIcons } = require('./classIcons');
 const { stripAccents } = require('../utils/text');
 
 const TTL_MS = 60 * 1000;
@@ -26,7 +27,6 @@ const fallbackText = (label) => unicodePrefix(label) || fallbackById.get(classId
 const customText = (e) => `<${e.animated ? 'a' : ''}:${e.name}:${e.id}>`;
 const byName = (a, b) => a.name.length - b.name.length || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0) || (a.id < b.id ? -1 : 1);
 
-// Best guild emoji for a class: override by name, else exact slug, else exact initials (no fuzzy matching). Deterministic: shortest name wins.
 // "Thiết Y" -> "TY", "Đại Hiệp" -> "DH": first letter of each word, diacritics stripped, upper-case.
 const initials = (plain) =>
   stripAccents(plain)
@@ -59,22 +59,26 @@ function classCodes(classes) {
   return out;
 }
 
-// `useInitials` is false when another class has the same initials (ambiguous).
-function findEmoji(className, emojis, override, useInitials) {
-  const list = emojis.map((e) => ({ ...e, slug: slug(e.name) })).filter((e) => e.slug);
+// Emoji of a class. An override wins (exact name, then slug; bot icons before server emojis at each step). Else the bot icon with
+// the class's slug, else a server emoji with that slug or (`useInitials`, false when two classes share them) the class's initials.
+// No fuzzy matching. Deterministic: shortest name wins.
+function findEmoji(className, serverEmojis, icons, override, useInitials) {
+  const slugged = (emojis) => emojis.map((e) => ({ ...e, slug: slug(e.name) })).filter((e) => e.slug);
+  const pools = [slugged(icons), slugged(serverEmojis)];
+  const first = (match) => pools.map((list) => list.filter(match).sort(byName)[0]).find(Boolean);
   if (override && String(override).toLowerCase() === NONE_TOKEN) return null;
   if (override) {
     const want = override.toLowerCase();
-    const hit = list.filter((e) => e.name.toLowerCase() === want).sort(byName)[0] || list.filter((e) => e.slug === slug(override)).sort(byName)[0];
+    const hit = first((e) => e.name.toLowerCase() === want) || first((e) => e.slug === slug(override));
     if (hit) return hit;
   }
   const cs = slug(plainClass(className));
   if (!cs) return null;
-  const exact = list.filter((e) => e.slug === cs).sort(byName)[0];
+  const exact = first((e) => e.slug === cs);
   if (exact) return exact;
   const ini = useInitials ? initials(plainClass(className)) : '';
   if (ini.length >= 2) {
-    const hit = list.filter((e) => e.name.toUpperCase() === ini).sort(byName)[0];
+    const hit = pools[1].filter((e) => e.name.toUpperCase() === ini).sort(byName)[0];
     if (hit) return hit;
   }
   return null;
@@ -87,30 +91,24 @@ const asOverrides = (o) => {
   return out;
 };
 
-// Pure core. classes: names (no override token); roles: [{ name, color }]; emojis: [{ id, name, animated }];
+// Pure core. classes: names (no override token); allEmojis (server) and icons (bot): [{ id, name, animated }];
 // overrides: { className: emojiName } or [{ className, emoji }] (`none` = no custom emoji).
 // An emoji is used only when it is not managed and not role-restricted, or one of its roles is in botRoleIds.
-// -> Map<className, { emoji: {id,name,animated}|null, emojiText, color: number|null, plain }>
-function matchClassStyles(classes, roles = [], allEmojis = [], overrides = {}, botRoleIds = []) {
+// -> Map<className, { emoji: {id,name,animated}|null, emojiText, plain }>
+function matchClassStyles(classes, allEmojis = [], overrides = {}, botRoleIds = [], icons = []) {
   const ov = Object.create(null); // by class identity, so an override survives a label respelling ("🛡️ Thiết Y" -> "Thiết Y")
   for (const [k, v] of Object.entries(asOverrides(overrides))) ov[classId(k)] = v;
   const mine = new Set(botRoleIds);
   const emojis = allEmojis.filter((e) => !e.managed && (!(e.roleIds && e.roleIds.length) || e.roleIds.some((id) => mine.has(id))));
-  const colorByRole = new Map();
-  for (const r of roles) {
-    const key = normalizeName(r.name);
-    if (key && r.color && !colorByRole.has(key)) colorByRole.set(key, r.color);
-  }
   const out = new Map();
   const iniCount = new Map();
   for (const c of classes) iniCount.set(initials(plainClass(c)), (iniCount.get(initials(plainClass(c))) || 0) + 1);
   for (const className of classes) {
     const plain = plainClass(className);
-    const found = findEmoji(className, emojis, ov[classId(className)], iniCount.get(initials(plain)) === 1);
+    const found = findEmoji(className, emojis, icons, ov[classId(className)], iniCount.get(initials(plain)) === 1);
     out.set(className, {
       emoji: found ? { id: found.id, name: found.name, animated: Boolean(found.animated) } : null,
       emojiText: found ? customText(found) : fallbackText(className),
-      color: colorByRole.get(normalizeName(plain)) || null,
       plain,
     });
   }
@@ -125,7 +123,7 @@ function styleOf(styles, className) {
     const id = classId(className); // an old spelling of a configured class
     for (const [k, v] of styles) if (classId(k) === id) return v;
   }
-  return { emoji: null, emojiText: fallbackText(className), color: null, plain: plainClass(className) };
+  return { emoji: null, emojiText: fallbackText(className), plain: plainClass(className) };
 }
 
 const segmenter = new Intl.Segmenter();
@@ -159,16 +157,6 @@ async function editReplyWithEmojiFallback(interaction, build) {
   }
 }
 
-// Colour number -> '#rrggbb' (null stays null).
-const hexOf = (n) => (n ? `#${n.toString(16).padStart(6, '0')}` : null);
-
-// Plain object for the pure image/xlsx renderers: { [className]: { color: '#rrggbb'|null, emoji } }
-function lineupStyles(styles) {
-  const out = Object.create(null);
-  if (styles) for (const [k, s] of styles) out[k] = { color: hexOf(s.color), emoji: s.emoji };
-  return out;
-}
-
 // ---------- guild wrapper ----------
 
 const cache = new Map(); // guildId -> { at, key, styles }
@@ -187,16 +175,15 @@ function resolveClassStyles(guild, classes, overrides = {}) {
   const key = JSON.stringify([classes, asOverrides(overrides), botRoleIds]);
   const hit = cache.get(guild.id);
   if (hit && hit.key === key && Date.now() - hit.at < TTL_MS) return hit.styles;
-  const roles = guild.roles ? guild.roles.cache.map((r) => ({ name: r.name, color: r.colors?.primaryColor ?? r.color })) : [];
   const emojis = guild.emojis
     ? guild.emojis.cache.filter((e) => e.available !== false).map((e) => ({ id: e.id, name: e.name, animated: e.animated, managed: Boolean(e.managed), roleIds: e.roles ? [...e.roles.cache.keys()] : [] }))
     : [];
-  const styles = matchClassStyles(classes, roles, emojis, overrides, botRoleIds);
+  const styles = matchClassStyles(classes, emojis, overrides, botRoleIds, botIcons());
   cache.set(guild.id, { at: Date.now(), key, styles });
   return styles;
 }
 
-// Class -> name of the server emoji auto-matching picks (no overrides), for the settings prefill/parse. Map<className, name|null>.
+// Class -> name of the emoji auto-matching picks (no overrides), for the settings prefill/parse. Map<className, name|null>.
 function autoEmojiNames(guild, classes) {
   const out = new Map();
   for (const [k, s] of resolveClassStyles(guild, classes, {})) out.set(k, s.emoji ? s.emoji.name : null);
@@ -210,7 +197,6 @@ module.exports = {
   matchClassStyles,
   styleOf,
   optionEmoji,
-  lineupStyles,
   resolveClassStyles,
   stylesOf,
   initials,

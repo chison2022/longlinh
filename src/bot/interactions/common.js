@@ -11,15 +11,4 @@ function displayNameOf(interaction) {
   return (m && (m.displayName || m.nick)) || interaction.user.globalName || interaction.user.username;
 }
 
-// Names of the clicking member's roles: a GuildMemberRoleManager when the member is cached, else a raw array of role ids.
-function roleNamesOf(interaction) {
-  const roles = interaction.member && interaction.member.roles;
-  if (!roles) return [];
-  if (Array.isArray(roles)) {
-    const cache = interaction.guild && interaction.guild.roles.cache;
-    return cache ? roles.map((id) => cache.get(id)?.name).filter(Boolean) : [];
-  }
-  return roles.cache.map((r) => r.name);
-}
-
-module.exports = { NO_PERMISSION, eph, displayNameOf, roleNamesOf };
+module.exports = { NO_PERMISSION, eph, displayNameOf };

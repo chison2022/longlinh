@@ -491,7 +491,7 @@ describe('member registration', () => {
   });
 });
 
-describe('class from Discord role', () => {
+describe('class picked in the bot (Discord class roles are ignored)', () => {
   const CLASSES = ['🛡️ Thiết Y', '💊 Tố Vấn', '🩸 Huyết Hà'];
   const openEvent = () => ({ ...stored, status: 'open', deadlineAt: new Date(Date.now() + 3600 * 1000) });
   let upserts;
@@ -514,79 +514,29 @@ describe('class from Discord role', () => {
     member: { roles: { cache: new Collection(names.map((n, k) => [String(k), { name: n }])) }, permissions: NOBODY },
   });
 
-  it('one class role -> used, no menu, snapshot carries it, saved class synced in the same step', async () => {
-    const { i, log } = interaction(withRoles('Thành viên', 'Thiết Y'));
-    await warHandler.handle(i, ['war', 'st', EID, 'join']);
-    assert.equal(upserts.length, 1);
-    assert.equal(upserts[0].className, '🛡️ Thiết Y');
-    assert.deepEqual(saves.map((s) => s[3]), ['🛡️ Thiết Y']);
-    assert.match(lastReply(log), /Đã ghi:.*Thiết Y/);
-  });
-  it('role class equal to the saved one -> no extra write', async () => {
-    const { i } = interaction(withRoles('Tố Vấn'));
-    await warHandler.handle(i, ['war', 'st', EID, 'join']);
-    assert.equal(upserts[0].className, '💊 Tố Vấn');
+  it('the saved class is used whatever class role is held; nothing else is written', async () => {
+    for (const roles of [['Thành viên', 'Thiết Y'], ['Thiết Y', 'Huyết Hà'], []]) {
+      upserts = [];
+      const { i, log } = interaction(withRoles(...roles));
+      await warHandler.handle(i, ['war', 'st', EID, 'join']);
+      assert.equal(upserts[0].className, '💊 Tố Vấn', roles.join());
+      assert.match(lastReply(log), /Đã ghi:.*Tố Vấn/);
+    }
     assert.deepEqual(saves, []);
   });
-  it('no member doc + role -> class saved too', async () => {
+  it('no saved class, even with a class role -> class menu, nothing written', async () => {
     saved = null;
-    const { i } = interaction(withRoles('Huyết Hà'));
-    await warHandler.handle(i, ['war', 'st', EID, 'join']);
-    assert.equal(upserts[0].className, '🩸 Huyết Hà');
-    assert.equal(saves.length, 1);
-  });
-  it('no class role -> saved class, nothing synced', async () => {
-    const { i } = interaction(withRoles('Thành viên'));
-    await warHandler.handle(i, ['war', 'st', EID, 'join']);
-    assert.equal(upserts[0].className, '💊 Tố Vấn');
-    assert.deepEqual(saves, []);
-  });
-  it('no class role and no saved class -> class menu, nothing written', async () => {
-    saved = null;
-    const { i, log } = interaction(withRoles('Thành viên'));
+    const { i, log } = interaction(withRoles('Thiết Y'));
     await warHandler.handle(i, ['war', 'st', EID, 'join']);
     assert.equal(lastReply(log).components.length, 1);
     assert.deepEqual(upserts, []);
     assert.deepEqual(saves, []);
   });
-  it('saved class no longer in config + no role -> class menu', async () => {
+  it('a saved class no longer in config -> class menu', async () => {
     saved = { className: '🗑️ Cũ' };
     const { i, log } = interaction(withRoles());
     await warHandler.handle(i, ['war', 'st', EID, 'join']);
     assert.equal(lastReply(log).components.length, 1);
-  });
-  it('two class roles -> ambiguous: falls back to the saved class', async () => {
-    const { i } = interaction(withRoles('Thiết Y', 'Huyết Hà'));
-    await warHandler.handle(i, ['war', 'st', EID, 'join']);
-    assert.equal(upserts[0].className, '💊 Tố Vấn');
-    assert.deepEqual(saves, []);
-  });
-  it('two class roles and no saved class -> menu', async () => {
-    saved = null;
-    const { i, log } = interaction(withRoles('Thiết Y', 'Huyết Hà'));
-    await warHandler.handle(i, ['war', 'st', EID, 'join']);
-    assert.equal(lastReply(log).components.length, 1);
-    assert.deepEqual(upserts, []);
-  });
-  it('raw role-id array (API member) and no guild on the interaction -> no roles known, falls back to the saved class', async () => {
-    const { i } = interaction({ guild: null, member: { roles: ['r1', 'r2'], permissions: NOBODY } });
-    await warHandler.handle(i, ['war', 'st', EID, 'join']);
-    assert.equal(upserts[0].className, '💊 Tố Vấn');
-    assert.deepEqual(saves, [], 'nothing synced from roles');
-  });
-  it('role ids but no guild cache available -> behaves as no role', async () => {
-    const { i } = interaction({ member: { roles: ['r1'], permissions: NOBODY } });
-    await warHandler.handle(i, ['war', 'st', EID, 'join']);
-    assert.equal(upserts[0].className, '💊 Tố Vấn');
-  });
-  it('a failing class sync does not fail the registration', async () => {
-    registrationService.saveMemberClass = async () => {
-      throw new Error('db down');
-    };
-    const { i, log } = interaction(withRoles('Thiết Y'));
-    await warHandler.handle(i, ['war', 'st', EID, 'join']);
-    assert.equal(upserts.length, 1);
-    assert.match(lastReply(log), /Đã ghi:/);
   });
   it('confirmation replies use the class style (server emoji when matched, else unicode) + plain name', async () => {
     const guild = {
@@ -599,21 +549,18 @@ describe('class from Discord role', () => {
     assert.equal(lastReply(log), `✅ Đã ghi: **Tham gia** · <:tovan:7> Tố Vấn\n-# Đổi được tới <t:${deadline}:t> <t:${deadline}:d>.`);
     const chg = interaction({ ...withRoles('Tố Vấn'), guild });
     await warHandler.handle(chg.i, ['war', 'chg', EID]);
-    assert.equal(lastReply(chg.log), '🎭 Phái của bạn: **<:tovan:7> Tố Vấn** (lấy theo role).\n-# Muốn đổi thì nhờ quản lý đổi role.');
+    assert.equal(lastReply(chg.log).content, 'Chọn phái của bạn:');
     const cls = interaction({ ...withRoles('Thành viên'), guild, values: ['🛡️ Thiết Y'] });
     await warHandler.handle(cls.i, ['war', 'cls', EID, '-']);
     assert.equal(lastReply(cls.log).content, 'Đã đổi phái thành 🛡️ Thiết Y.'); // no server emoji matches: unicode fallback
   });
-  it('war:chg with a class role -> explanation, no menu', async () => {
-    const { i, log } = interaction(withRoles('Tố Vấn'));
+  it('war:chg always offers the menu, the saved class preselected', async () => {
+    saved = { className: 'Tố Vấn' }; // an old spelling of the configured label
+    const { i, log } = interaction(withRoles('Thiết Y'));
     await warHandler.handle(i, ['war', 'chg', EID]);
-    assert.equal(lastReply(log), '🎭 Phái của bạn: **💊 Tố Vấn** (lấy theo role).\n-# Muốn đổi thì nhờ quản lý đổi role.');
-  });
-  it('war:chg without a class role -> menu', async () => {
-    const { i, log } = interaction(withRoles('Thành viên'));
-    await warHandler.handle(i, ['war', 'chg', EID]);
-    assert.equal(lastReply(log).components.length, 1);
-    assert.equal(lastReply(log).content, 'Bạn chưa có role phái. Chọn phái (chỉ cần chọn một lần):');
+    assert.equal(lastReply(log).content, 'Chọn phái của bạn:');
+    const options = lastReply(log).components[0].toJSON().components[0].options;
+    assert.deepEqual(options.filter((o) => o.default).map((o) => o.value), ['💊 Tố Vấn']);
   });
   it('Vắng also tells until when it can be changed', async () => {
     const { i, log } = interaction(withRoles('Tố Vấn'));
@@ -635,12 +582,12 @@ describe('class from Discord role', () => {
     assert.deepEqual(upserts, []);
     assert.match(lastReply(log).content, /Nút này đã cũ/);
   });
-  it('war:cls: the role wins over the picked value and the member is told', async () => {
+  it('war:cls saves and registers the picked class, whatever class role is held', async () => {
     const { i, log } = interaction({ ...withRoles('Thiết Y'), values: ['🩸 Huyết Hà'] });
     await warHandler.handle(i, ['war', 'cls', EID, 'join']);
-    assert.deepEqual(saves.map((s) => s[3]), ['🛡️ Thiết Y']);
-    assert.equal(upserts[0].className, '🛡️ Thiết Y');
-    assert.match(lastReply(log).content, /lấy theo role \*\*🛡️ Thiết Y\*\*/);
+    assert.deepEqual(saves.map((s) => s[3]), ['🩸 Huyết Hà']);
+    assert.equal(upserts[0].className, '🩸 Huyết Hà');
+    assert.doesNotMatch(lastReply(log).content, /role/);
   });
   it('🎭 Phái của tôi after the deadline: the preference is saved, the registration keeps its class and the reply says so', async () => {
     stored = { ...stored, status: 'locked' };
@@ -664,13 +611,6 @@ describe('class from Discord role', () => {
     await warHandler.handle(gone.i, ['war', 'cls', EID, '-']);
     assert.equal(lastReply(gone.log).content, 'Đã lưu phái 🩸 Huyết Hà cho các lần sau. Trận này bạn đã báo vắng.');
   });
-  it('war:cls: picked value equal to the role class -> no note; no role -> picked value', async () => {
-    let t = interaction({ ...withRoles('Thiết Y'), values: ['🛡️ Thiết Y'] });
-    await warHandler.handle(t.i, ['war', 'cls', EID, '-']);
-    assert.doesNotMatch(lastReply(t.log).content, /role/);
-    t = interaction({ ...withRoles('Thành viên'), values: ['🩸 Huyết Hà'] });
-    await warHandler.handle(t.i, ['war', 'cls', EID, '-']);
-    assert.deepEqual(saves.map((s) => s[3]), ['🛡️ Thiết Y', '🩸 Huyết Hà']);
-  });
+
 });
 

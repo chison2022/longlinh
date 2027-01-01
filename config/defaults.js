@@ -5,7 +5,7 @@ module.exports = {
 
   classes: ['Thiết Y', 'Tố Vấn', 'Huyết Hà', 'Thần Tương', 'Toái Mộng', 'Cửu Linh', 'Long Ngâm'],
 
-  // Unicode icon per class (by plain name): shown only when no server emoji matches the class (see bot/classStyle.js).
+  // Unicode icon per class (by plain name): shown only when neither a bot icon nor a server emoji matches the class (see bot/classStyle.js).
   classFallbackEmoji: {
     'Thiết Y': '🛡️',
     'Tố Vấn': '💊',

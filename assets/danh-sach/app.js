@@ -446,7 +446,7 @@
   document.title = title;
   $('page-title').textContent = title;
   $('page-when').textContent = DATA.when ? `Đọc trong game lúc ${DATA.when} · ${base.length} người` : `${base.length} người`;
-  $('hint').textContent = 'Năm cột đầu sửa được: bấm vào ô là sửa ngay, bảng tự lưu trong trình duyệt này. Bốn cột xám do bot tính, sửa trong Discord. Xong thì bấm 📤 Xuất danh sách rồi gửi file lên bot bằng 📤 Cập nhật danh sách — file luôn chứa cả danh sách, kể cả khi đang lọc.';
+  $('hint').textContent = 'Bấm ô ở năm cột đầu để sửa (tự lưu), cột xám sửa trong Discord. Xong bấm 📤 Xuất danh sách rồi gửi bằng 📤 Cập nhật danh sách (file gồm cả danh sách, kể cả khi đang lọc).';
   load();
   suggestions();
   render();

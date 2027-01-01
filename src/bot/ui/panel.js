@@ -108,13 +108,11 @@ function channelLine(label, id, guild, wanted = CHANNEL_PERMISSIONS) {
   return `✅ ${label}: <#${id}>`;
 }
 
-// Ephemeral /setup view; selects show current values. `ctx` = { guild?, memberCount?, moveEvent?, classRoles?, schedule? }:
+// Ephemeral /setup view; selects show current values. `ctx` = { guild?, memberCount?, moveEvent?, schedule? }:
 //  - guild: the bot's permissions in the announce / admin channel are checked (when given),
 //  - memberCount: members with the member role (only when the member cache is known to be complete),
 //  - botRoleIds: the chosen manager roles that belong to a bot / integration (nobody can hold them like a normal role),
 //  - moveEvent: an open/locked event whose message sits in another channel -> a "Chuyển bài" button,
-//  - classRoles: { total, missing: [class names] } = which classes have no Discord role of the same name (the class is read from it;
-//    without one the member picks the class once, and the 🚪 gate cannot hand out a class role),
 //  - schedule: { war, open, ping } = formatSettings strings without the +tag token (open '' = the war is not created by itself).
 // The second /setup screen (ctx.view === 'gn'): where the member panel "🎮 Liên kết tên trong game" goes.
 function buildGnSetupView(config, note, ctx = {}) {
@@ -319,7 +317,7 @@ function buildVoiceSetupView(config, note, ctx = {}) {
 function buildIntroView(note) {
   const lines = [
     '**Cài đặt bot bang hội**',
-    '**⚡ Cài nhanh**: bot tìm kênh, tìm hoặc tạo role (thành viên, phái), đăng các bảng, mở đăng ký mỗi T2 12:00.',
+    '**⚡ Cài nhanh**: bot tìm kênh, tìm hoặc tạo role thành viên, đăng các bảng, mở đăng ký mỗi T2 12:00.',
     '**✏️ Tự chọn**: chọn từng mục.',
     '-# Bot không tự tạo kênh. Sửa lại được ở /setup.',
   ];
@@ -381,14 +379,6 @@ function buildSetupView(config, note, ctx = {}) {
         : `✅ Role thành viên: <@&${config.memberRoleId}>${memberCount}`
       : '⚠️ Role thành viên: _chưa chọn_ (không nhắc được người chưa đăng ký)',
   ];
-  if (ctx.classRoles) {
-    const { total, missing } = ctx.classRoles;
-    const MAX_NAMES = 8;
-    const names = missing.slice(0, MAX_NAMES).join(', ') + (missing.length > MAX_NAMES ? ` và ${missing.length - MAX_NAMES} phái khác` : '');
-    lines.push(missing.length
-      ? `${isOn(config, 'gate') ? '⚠️' : 'ℹ️'} Role phái: ${total - missing.length}/${total} (thiếu: ${names}). Bấm ⚡ Cài nhanh để bot tạo${isOn(config, 'gate') ? '; thiếu thì 🚪 Cổng vào không cấp được' : ''}.`
-      : `✅ Role phái: đủ ${total}/${total}`);
-  }
   if (ctx.schedule) {
     const { war, open, ping } = ctx.schedule;
     lines.push(open

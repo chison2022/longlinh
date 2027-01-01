@@ -20,10 +20,10 @@ describe('client: class style cache invalidation listeners', () => {
   const prime = (g) => resolveClassStyles(g, ['Tố Vấn']);
   const cached = (g, before) => resolveClassStyles(g, ['Tố Vấn']) === before;
 
-  it('emoji create/update/delete and role create/delete drop that guild only', async () => {
+  it('emoji create/update/delete drop that guild only', async () => {
     mock.method(Client.prototype, 'login', async () => 'x');
     const client = await startBot('t');
-    for (const ev of [Events.GuildEmojiCreate, Events.GuildEmojiUpdate, Events.GuildEmojiDelete, Events.GuildRoleCreate, Events.GuildRoleDelete]) {
+    for (const ev of [Events.GuildEmojiCreate, Events.GuildEmojiUpdate, Events.GuildEmojiDelete]) {
       const g = guild('G-' + ev);
       const other = guild('O-' + ev);
       const a = prime(g);
@@ -61,14 +61,6 @@ describe('client: class style cache invalidation listeners', () => {
     client.emit(Events.GuildDelete, { id: 'GN' });
     await loadGameNames(g);
     assert.equal(latest.mock.callCount(), 2, 'after leaving, the next load reads the DB again');
-  });
-  it('roleUpdate (old, new) uses the NEW role guild id', async () => {
-    mock.method(Client.prototype, 'login', async () => 'x');
-    const client = await startBot('t');
-    const g = guild('GU');
-    const a = prime(g);
-    client.emit(Events.GuildRoleUpdate, { guild: { id: 'other' } }, { guild: { id: 'GU' } });
-    assert.equal(cached(g, a), false);
   });
   it('an event without a guild is a no-op (does not clear other guilds)', async () => {
     mock.method(Client.prototype, 'login', async () => 'x');

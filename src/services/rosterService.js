@@ -1,9 +1,9 @@
 // Member roster: who has not registered, and the "danh bạ" rows. Pure shaping (plain member infos, no discord.js
 // objects) plus ONE aggregation for the join counts.
-const { classFromRoles } = require('./registrationService');
+const { canonicalClass } = require('./registrationService');
 const { stripAccents } = require('../utils/text');
 
-const NO_CLASS = 'Chưa có role phái';
+const NO_CLASS = 'Chưa chọn phái';
 
 // GuildMember -> plain info. @everyone (role id = guild id) is dropped from the role names.
 function memberInfo(member) {
@@ -26,16 +26,22 @@ const plainRole = (s) => stripAccents(s || '').toLowerCase().replace(/\s+/g, ' '
 const isStranger = (m, config = {}) => Boolean(config.strangerRoleId && (m.roleIds || []).includes(config.strangerRoleId)) || (m.roleNames || []).some((n) => plainRole(n) === STRANGER_NAME);
 const tracked = (infos, config) => infos.filter((m) => !m.bot && (!config.memberRoleId || m.roleIds.includes(config.memberRoleId)) && !isStranger(m, config));
 
-const classOf = (info, config) => classFromRoles(info.roleNames, config.classes || []);
+// The class saved for a member, as configured now; null when none or not a class any more.
+function classOf(info, savedClasses, config) {
+  const saved = savedClasses.get(info.id);
+  const name = saved ? canonicalClass(saved, config.classes || []) : null;
+  return (config.classes || []).includes(name) ? name : null;
+}
 
-// Tracked members without a registration, grouped by class (config order, "Chưa có role phái" last), names sorted.
+// Tracked members without a registration, grouped by class (config order, "Chưa chọn phái" last), names sorted.
+// savedClasses: Map<discordId, class name> (discord_members.class_name).
 // -> { total, groups: [{ className, label, ids: [], names: [] }] }
-function groupUnregistered(infos, registeredIds, config) {
+function groupUnregistered(infos, registeredIds, config, savedClasses = new Map()) {
   const reg = registeredIds instanceof Set ? registeredIds : new Set(registeredIds);
   const missing = tracked(infos, config).filter((m) => !reg.has(m.id));
   const by = new Map();
   for (const m of missing) {
-    const k = classOf(m, config) || null;
+    const k = classOf(m, savedClasses, config);
     if (!by.has(k)) by.set(k, []);
     by.get(k).push(m);
   }

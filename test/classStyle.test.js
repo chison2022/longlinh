@@ -3,9 +3,8 @@ const assert = require('node:assert/strict');
 const { loadEmojiImage, clearEmojiCache, iconTonesOf } = require('../src/bot/ui/canvasKit');
 const defaults = require('../config/defaults');
 const { createCanvas } = require('@napi-rs/canvas');
-const { classCodes, slug, matchClassStyles, resolveClassStyles, invalidateClassStyles, clearClassStyles, editReplyWithEmojiFallback, lineupStyles, optionEmoji } = require('../src/bot/classStyle');
+const { classCodes, slug, matchClassStyles, resolveClassStyles, invalidateClassStyles, clearClassStyles, editReplyWithEmojiFallback, optionEmoji } = require('../src/bot/classStyle');
 const { splitClassToken } = require('../src/services/lineupStyle');
-const { classFromRoles } = require('../src/services/registrationService');
 const { parseSettings, formatSettings } = require('../src/services/guildConfigService');
 const { buildWarMessage, buildListEmbeds, buildClassSelect } = require('../src/bot/ui/warMessage');
 const { assertEmbed, assertV2Message } = require('./discordLimits');
@@ -49,55 +48,56 @@ describe('slug', () => {
 
 describe('matchClassStyles', () => {
   it('exact slug match for every default class, with emojiText <:name:id>', () => {
-    const m = matchClassStyles(CLASSES, [], TEST_EMOJIS);
+    const m = matchClassStyles(CLASSES, TEST_EMOJIS);
     assert.equal(m.get('Huyết Hà').emojiText, '<:huyetha:100>');
     assert.deepEqual(m.get('Thiết Y').emoji, { id: '104', name: 'thiety', animated: false });
     assert.equal(m.get('Long Ngâm').plain, 'Long Ngâm');
     assert.ok(CLASSES.every((c) => m.get(c).emoji));
   });
   it('animated emoji uses <a:name:id>', () => {
-    assert.equal(matchClassStyles(['Thiết Y'], [], [emo('thiety', '9', true)]).get('Thiết Y').emojiText, '<a:thiety:9>');
+    assert.equal(matchClassStyles(['Thiết Y'], [emo('thiety', '9', true)]).get('Thiết Y').emojiText, '<a:thiety:9>');
   });
   it('no fuzzy "contains" tier: linh / long / huyetha_icon do not match; exact still beats near names', () => {
-    assert.equal(matchClassStyles(['Cửu Linh'], [], [emo('linh', '1')]).get('Cửu Linh').emoji, null);
-    assert.equal(matchClassStyles(['Long Ngâm'], [], [emo('long', '1')]).get('Long Ngâm').emoji, null);
-    assert.equal(matchClassStyles(['Huyết Hà'], [], [emo('huyetha_icon', '1')]).get('Huyết Hà').emoji, null);
-    assert.equal(matchClassStyles(['Tố Vấn'], [], [emo('tovan_x', '1'), emo('tovan', '2')]).get('Tố Vấn').emoji.id, '2');
+    assert.equal(matchClassStyles(['Cửu Linh'], [emo('linh', '1')]).get('Cửu Linh').emoji, null);
+    assert.equal(matchClassStyles(['Long Ngâm'], [emo('long', '1')]).get('Long Ngâm').emoji, null);
+    assert.equal(matchClassStyles(['Huyết Hà'], [emo('huyetha_icon', '1')]).get('Huyết Hà').emoji, null);
+    assert.equal(matchClassStyles(['Tố Vấn'], [emo('tovan_x', '1'), emo('tovan', '2')]).get('Tố Vấn').emoji.id, '2');
   });
   it('override :none: opts out of a custom emoji (unicode prefix fallback)', () => {
-    const m = matchClassStyles(['🩸 Huyết Hà'], [], TEST_EMOJIS, [{ className: '🩸 Huyết Hà', emoji: 'none' }]);
+    const m = matchClassStyles(['🩸 Huyết Hà'], TEST_EMOJIS, [{ className: '🩸 Huyết Hà', emoji: 'none' }]);
     assert.equal(m.get('🩸 Huyết Hà').emoji, null);
     assert.equal(m.get('🩸 Huyết Hà').emojiText, '🩸');
   });
   it('managed and role-restricted emojis are skipped unless the bot has one of the roles', () => {
-    assert.equal(matchClassStyles(['Huyết Hà'], [], [{ ...emo('huyetha', '1'), managed: true }]).get('Huyết Hà').emoji, null);
+    assert.equal(matchClassStyles(['Huyết Hà'], [{ ...emo('huyetha', '1'), managed: true }]).get('Huyết Hà').emoji, null);
     const restricted = { ...emo('huyetha', '2'), roleIds: ['r1'] };
-    assert.equal(matchClassStyles(['Huyết Hà'], [], [restricted], {}, ['r9']).get('Huyết Hà').emoji, null);
-    assert.equal(matchClassStyles(['Huyết Hà'], [], [restricted], {}, ['r9', 'r1']).get('Huyết Hà').emoji.id, '2');
-    assert.equal(matchClassStyles(['Huyết Hà'], [], [{ ...emo('huyetha', '3'), roleIds: [], managed: false }]).get('Huyết Hà').emoji.id, '3');
+    assert.equal(matchClassStyles(['Huyết Hà'], [restricted], {}, ['r9']).get('Huyết Hà').emoji, null);
+    assert.equal(matchClassStyles(['Huyết Hà'], [restricted], {}, ['r9', 'r1']).get('Huyết Hà').emoji.id, '2');
+    assert.equal(matchClassStyles(['Huyết Hà'], [{ ...emo('huyetha', '3'), roleIds: [], managed: false }]).get('Huyết Hà').emoji.id, '3');
   });
   it('ambiguous emoji names are deterministic: shortest name, then alphabetical, whatever the input order', () => {
     const list = [emo('huyet_ha', '3'), emo('Huyet_Ha', '2'), emo('huyet__ha', '1')];
-    for (const l of [list, [...list].reverse()]) assert.equal(matchClassStyles(['Huyết Hà'], [], l).get('Huyết Hà').emoji.id, '2');
+    for (const l of [list, [...list].reverse()]) assert.equal(matchClassStyles(['Huyết Hà'], l).get('Huyết Hà').emoji.id, '2');
   });
   it('override :name: wins over auto match; unknown override falls back to auto', () => {
     const emojis = [...TEST_EMOJIS, emo('HH_icon', '55')];
-    assert.equal(matchClassStyles(['🩸 Huyết Hà'], [], emojis, { '🩸 Huyết Hà': 'hh_icon' }).get('🩸 Huyết Hà').emoji.id, '55');
-    assert.equal(matchClassStyles(['🩸 Huyết Hà'], [], emojis, [{ className: '🩸 Huyết Hà', emoji: 'nope' }]).get('🩸 Huyết Hà').emoji.id, '100');
+    assert.equal(matchClassStyles(['🩸 Huyết Hà'], emojis, { '🩸 Huyết Hà': 'hh_icon' }).get('🩸 Huyết Hà').emoji.id, '55');
+    assert.equal(matchClassStyles(['🩸 Huyết Hà'], emojis, [{ className: '🩸 Huyết Hà', emoji: 'nope' }]).get('🩸 Huyết Hà').emoji.id, '100');
   });
   it('no match: unicode prefix of the label, else a bullet', () => {
-    const m = matchClassStyles(['🩸 Huyết Hà', 'Tố Vấn', 'Phái Mới'], [], []);
+    const m = matchClassStyles(['🩸 Huyết Hà', 'Tố Vấn', 'Phái Mới'], []);
     assert.equal(m.get('🩸 Huyết Hà').emojiText, '🩸');
     assert.equal(m.get('Tố Vấn').emojiText, '💊'); // plain default class: fallback map
     assert.equal(m.get('Phái Mới').emojiText, '•');
     assert.equal(m.get('Tố Vấn').emoji, null);
   });
-  it('role colour by normalised name; colour 0 -> null; no role -> null', () => {
-    const roles = [{ name: 'Huyết Hà', color: 0xff0000 }, { name: '🛡️ Thiết Y', color: 0 }, { name: 'Other', color: 5 }];
-    const m = matchClassStyles(['🩸 Huyết Hà', '🛡️ Thiết Y', 'Tố Vấn'], roles, []);
-    assert.equal(m.get('🩸 Huyết Hà').color, 0xff0000);
-    assert.equal(m.get('🛡️ Thiết Y').color, null);
-    assert.equal(m.get('Tố Vấn').color, null);
+  it('the bot icon beats a server emoji of the class; an override by server emoji name still wins', () => {
+    const icons = [emo('huyetha', 'bot1')];
+    const server = [emo('huyetha', 'srv1'), emo('HH_icon', 'srv2')];
+    assert.equal(matchClassStyles(['Huyết Hà'], server, {}, [], icons).get('Huyết Hà').emoji.id, 'bot1');
+    assert.equal(matchClassStyles(['Huyết Hà'], server, { 'Huyết Hà': 'HH_icon' }, [], icons).get('Huyết Hà').emoji.id, 'srv2');
+    assert.equal(matchClassStyles(['Huyết Hà'], server, { 'Huyết Hà': 'none' }, [], icons).get('Huyết Hà').emoji, null);
+    assert.equal(matchClassStyles(['Huyết Hà'], [emo('Huyet_Ha', 'srv3')], { 'Huyết Hà': 'huyet_ha' }, [], icons).get('Huyết Hà').emoji.id, 'srv3', 'exact server name before the bot slug');
   });
 });
 
@@ -110,21 +110,21 @@ describe('initials rule (real guild emoji names)', () => {
   const want = { 'Thiết Y': 'TY', 'Tố Vấn': 'TV', 'Huyết Hà': 'HH', 'Thần Tương': 'TT', 'Toái Mộng': 'TM', 'Cửu Linh': 'CL', 'Long Ngâm': 'LN' };
   it('all 7 classes map to their initials emoji; emoji_N noise never matches', () => {
     for (const list of [all, [...all].reverse()]) {
-      const m = matchClassStyles(CLASSES, [], list);
+      const m = matchClassStyles(CLASSES, list);
       for (const [c, n] of Object.entries(want)) assert.equal(m.get(c).emoji.name, n, c);
     }
-    const none = matchClassStyles(CLASSES, [], noise);
+    const none = matchClassStyles(CLASSES, noise);
     assert.ok(CLASSES.every((c) => none.get(c).emoji === null));
   });
   it('exact slug beats initials; initials are case-insensitive', () => {
-    assert.equal(matchClassStyles(['Thiết Y'], [], [emo('ty', '1'), emo('thiety', '2')]).get('Thiết Y').emoji.id, '2');
-    assert.equal(matchClassStyles(['Thiết Y'], [], [emo('Ty', '1')]).get('Thiết Y').emoji.id, '1');
+    assert.equal(matchClassStyles(['Thiết Y'], [emo('ty', '1'), emo('thiety', '2')]).get('Thiết Y').emoji.id, '2');
+    assert.equal(matchClassStyles(['Thiết Y'], [emo('Ty', '1')]).get('Thiết Y').emoji.id, '1');
   });
   it('classes with the same initials skip the rule (unless slug/override matches)', () => {
-    const m = matchClassStyles(['Thần Tương', 'Thiên Thanh'], [], [emo('TT', '1'), emo('thiênthanh', '2')]);
+    const m = matchClassStyles(['Thần Tương', 'Thiên Thanh'], [emo('TT', '1'), emo('thiênthanh', '2')]);
     assert.equal(m.get('Thần Tương').emoji, null);
     assert.equal(m.get('Thiên Thanh').emoji.id, '2');
-    const o = matchClassStyles(['Thần Tương', 'Thiên Thanh'], [], [emo('TT', '1')], { 'Thần Tương': 'TT' });
+    const o = matchClassStyles(['Thần Tương', 'Thiên Thanh'], [emo('TT', '1')], { 'Thần Tương': 'TT' });
     assert.equal(o.get('Thần Tương').emoji.id, '1');
   });
 });
@@ -160,10 +160,9 @@ describe('class override token', () => {
     assert.deepEqual(back.classes, ['Huyết Hà', 'Tố Vấn']);
     assert.deepEqual(back.classEmojis, [{ className: 'Huyết Hà', emoji: 'HH_icon' }]);
   });
-  it('registered classNames equal the clean class and classFromRoles still matches the role', () => {
+  it('registered classNames equal the clean class', () => {
     const { classes } = parseSettings({ classes: 'Huyết Hà :HH_icon:\nTố Vấn', groupCount: '2', war: 'T7 20:00', open: '', timing: '2/3' }).value;
-    assert.equal(classFromRoles(['Huyết Hà', '@everyone'], classes), 'Huyết Hà');
-    assert.equal(classFromRoles(['Huyết Hà'], ['🩸 Huyết Hà', 'Tố Vấn']), '🩸 Huyết Hà'); // legacy config label
+    assert.deepEqual(classes, ['Huyết Hà', 'Tố Vấn']);
     assert.ok(classes.every((c) => !c.includes(':')));
   });
 });
@@ -176,11 +175,10 @@ describe('resolveClassStyles (guild wrapper)', () => {
     return g;
   };
   beforeEach(() => clearClassStyles());
-  it('reads roles + emojis, caches per guild, and invalidates on demand', () => {
+  it('reads emojis, caches per guild, and invalidates on demand', () => {
     const g = guildOf('G1', [{ id: '7', name: 'tovan', animated: false, available: true }]);
     const a = resolveClassStyles(g, ['Tố Vấn']);
     assert.equal(a.get('Tố Vấn').emojiText, '<:tovan:7>');
-    assert.equal(a.get('Tố Vấn').color, 0x00ff00);
     assert.equal(resolveClassStyles(g, ['Tố Vấn']), a);
     assert.equal(g.reads, 1);
     assert.notEqual(resolveClassStyles(g, ['Tố Vấn', 'Khác']), a, 'a different class list recomputes');
@@ -208,13 +206,6 @@ describe('resolveClassStyles (guild wrapper)', () => {
     clearClassStyles();
     assert.notEqual(resolveClassStyles(g, ['Tố Vấn']), a);
   });
-  it('role colour comes from colors.primaryColor (falls back to the deprecated color)', () => {
-    const g = guildOf('G4', []);
-    g.roles = { cache: coll([{ name: 'Tố Vấn', colors: { primaryColor: 0x123456 }, color: 1 }, { name: 'Huyết Hà', color: 0x654321 }]) };
-    const m = resolveClassStyles(g, ['Tố Vấn', 'Huyết Hà']);
-    assert.equal(m.get('Tố Vấn').color, 0x123456);
-    assert.equal(m.get('Huyết Hà').color, 0x654321);
-  });
   it('no guild -> empty map', () => {
     assert.equal(resolveClassStyles(null, ['A']).size, 0);
   });
@@ -222,7 +213,7 @@ describe('resolveClassStyles (guild wrapper)', () => {
 
 describe('builders with styles', () => {
   const event = { _id: '652f1c2e9b1d4a0012345678', guildId: '1', title: 'Bang chiến', startAt: vn(2026, 10, 11, 20, 0), deadlineAt: vn(2026, 10, 11, 18, 0), status: 'open', teams: [] };
-  const styles = matchClassStyles(CLASSES, [{ name: 'Huyết Hà', color: 0xff0000 }], TEST_EMOJIS);
+  const styles = matchClassStyles(CLASSES, TEST_EMOJIS);
   const regs = makeRegs(6, { classOf: (i) => CLASSES[2 + (i % 2)] });
 
   it('war embed per-class counts use the custom emoji and plain name', () => {
@@ -294,9 +285,6 @@ describe('loadEmojiImage hardening', () => {
   });
 });
 
-describe('lineup workbook with role colours', () => {
-});
-
 describe('optionEmoji (unicode) and select labels', () => {
   const text = (emojiText) => optionEmoji({ emoji: null, emojiText });
   it('appends VS16 to a lone BMP pictograph; keeps whole single-cluster sequences; rejects the rest', () => {
@@ -311,7 +299,7 @@ describe('optionEmoji (unicode) and select labels', () => {
   });
   it('a label whose marker is not a valid option emoji keeps the full class name; noEmoji drops all option emoji', () => {
     const classes = ['⚔⚔ Kiếm', '🩸 Huyết Hà'];
-    const styles = matchClassStyles(classes, [], []);
+    const styles = matchClassStyles(classes, []);
     const opts = buildClassSelect('war:cls:x:join', classes, undefined, styles).toJSON().components[0].options;
     assert.equal(opts[0].label, '⚔⚔ Kiếm');
     assert.equal(opts[0].emoji, undefined);

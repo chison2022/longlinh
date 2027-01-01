@@ -91,16 +91,6 @@ function groupNamesByClass(regs, classes = []) {
     .map((k) => groups.get(k));
 }
 
-// The configured class whose name equals one of the member's role names; null when none or more than one class matches.
-function classFromRoles(roleNames, classes) {
-  const roles = new Set(roleNames.map(normalizeName));
-  const hits = classes.filter((c) => {
-    const key = classId(c);
-    return key && roles.has(key);
-  });
-  return hits.length === 1 ? hits[0] : null;
-}
-
 // ---------- db ----------
 
 // A registration as the bot reads it: eventId / discordId / displayName / className / status (+ timestamps).
@@ -185,7 +175,6 @@ module.exports = {
   makeCanon,
   normalizeName,
   orderedClasses,
-  classFromRoles,
   summarize,
   groupNamesByClass,
   listRegistrations,

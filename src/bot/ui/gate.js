@@ -262,7 +262,7 @@ function revokeModal(requestId) {
     .addLabelComponents(
       new LabelBuilder()
         .setLabel('Lý do (không bắt buộc)')
-        .setDescription('Bot gỡ role thành viên + role phái đã cấp. Nếu nhập lý do, bot nhắn riêng cho người đó.')
+        .setDescription('Bot gỡ role thành viên. Nếu nhập lý do, bot nhắn riêng cho người đó.')
         .setTextInputComponent(new TextInputBuilder().setCustomId('reason').setStyle(TextInputStyle.Paragraph).setRequired(false).setMaxLength(500))
     );
 }
