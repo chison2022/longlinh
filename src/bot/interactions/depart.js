@@ -5,7 +5,7 @@ const gameRoster = require('../../services/gameRosterService');
 const departure = require('../../services/departureService');
 const { ensureMembers, MEMBERS_WARNING } = require('../memberCache');
 const { guildMemberMap } = require('../departNotice');
-const { buildDepartDone, messageTexts } = require('../ui/departNotice');
+const { buildDepartDone, buildDepartAfter, messageTexts } = require('../ui/departNotice');
 const { schedulePanelRefresh, scheduleRefresh } = require('../refresher');
 const warService = require('../../services/warService');
 const regService = require('../../services/registrationService');
@@ -22,6 +22,31 @@ async function onDone(interaction, config, rosterId) {
   if (!texts.length) return interaction.followUp(eph('Không đọc được thông báo để cập nhật.'));
   await interaction.editReply(buildDepartDone({ texts, adminId: interaction.user.id }));
   logEvent('roster', 'depart_done', { ...ixCtx(interaction), rosterId });
+}
+
+// Of the people the notice listed as still registered: who still is, for the war it named, and may still be taken out (not linked
+// again to a character in the guild). -> { war, ids, back }; war null once another war is current.
+async function stillListed(guildId, notice) {
+  const war = notice.warId ? await warService.getEvent(notice.warId) : null;
+  const current = war ? await warService.getCurrentEvent(guildId) : null;
+  if (!war || !current || String(current._id) !== String(war._id)) return { war: null, ids: [], back: 0 };
+  const listed = new Set(notice.joined);
+  const joined = (await regService.listRegistrations(war._id)).filter((r) => r.status !== 'absent' && listed.has(r.discordId)).map((r) => r.discordId);
+  const members = joined.length ? await memberStore.listMembers(guildId, 'm.discord_id = any($2)', [joined]) : [];
+  const back = new Set(members.filter((m) => m.gameName && !m.gameLeftAt).map((m) => m.discordId)); // linked to a character in the guild again
+  return { war, ids: joined.filter((id) => !back.has(id)), back: back.size };
+}
+
+// Rewrites the clicked notice (see buildDepartAfter). Best effort, after the manager has had their answer. used = null keeps
+// every button (there is something left to retry).
+async function redraw(interaction, notice, used, note) {
+  try {
+    const { war, ids } = await stillListed(interaction.guildId, notice);
+    const container = interaction.message.components[0].toJSON();
+    await interaction.message.edit(buildDepartAfter({ container, used, note, joined: ids, warTitle: war ? war.title : '' }));
+  } catch (err) {
+    console.warn(`[depart] guild ${interaction.guildId}: notice not redrawn:`, err.message);
+  }
 }
 
 // adm:depunlink:<rosterId> - removes the links of the people the notice really LISTED (the ids stored when it was posted; the ones
@@ -49,7 +74,9 @@ async function onUnlink(interaction, config, rosterId) {
   }
   const base = removed ? `✅ Đã gỡ liên kết tên game của ${removed} người.` : 'Không còn ai cần gỡ (đã gỡ trước đó hoặc đã liên kết lại).';
   const text = notice.more > 0 ? `${base}\n${notice.more} người trong "… và ${notice.more} người nữa" không được hiển thị nên chưa bị đụng tới.` : base;
-  return interaction.editReply(complete ? text : `${text}\n${MEMBERS_WARNING}`);
+  await interaction.editReply(complete ? text : `${text}\n${MEMBERS_WARNING}`);
+  // a half-loaded member list skips people: the button stays for another go
+  await redraw(interaction, notice, complete ? 'adm:depunlink:' : null, `-# 🔗 <@${interaction.user.id}> đã gỡ liên kết ${removed} người.`);
 }
 
 // adm:depreg:<rosterId> - removes the registrations, for the war the notice named, of the people it listed as still registered, except
@@ -59,23 +86,21 @@ async function onUnreg(interaction, config, rosterId) {
   const guildId = interaction.guildId;
   const notice = await departure.getNotice(guildId);
   if (!notice || notice.rosterId !== rosterId) return interaction.editReply(OLD_NOTICE);
-  const war = notice.warId ? await warService.getEvent(notice.warId) : null;
-  const current = await warService.getCurrentEvent(guildId);
-  if (!war || !current || String(current._id) !== String(war._id)) return interaction.editReply('Trận bang chiến của thông báo này đã qua — không gỡ gì.');
-  const listed = new Set(notice.joined);
-  const joined = (await regService.listRegistrations(war._id)).filter((r) => r.status !== 'absent' && listed.has(r.discordId)).map((r) => r.discordId);
-  const members = joined.length ? await memberStore.listMembers(guildId, 'm.discord_id = any($2)', [joined]) : [];
-  const back = new Set(members.filter((m) => m.gameName && !m.gameLeftAt).map((m) => m.discordId)); // linked to a character in the guild again
-  const ids = joined.filter((id) => !back.has(id));
+  const { war, ids, back } = await stillListed(guildId, notice);
+  if (!war) {
+    await interaction.editReply('Trận bang chiến của thông báo này đã qua — không gỡ gì.');
+    return redraw(interaction, notice, 'adm:depreg:', '-# 🗑️ Trận của thông báo này đã qua.');
+  }
   const removed = ids.length ? await regService.removeRegistrations(war._id, ids) : [];
-  logEvent('roster', 'depart_unreg', { ...ixCtx(interaction), rosterId, eid: String(war._id), asked: ids.length, removed: removed.length, kept: back.size });
+  logEvent('roster', 'depart_unreg', { ...ixCtx(interaction), rosterId, eid: String(war._id), asked: ids.length, removed: removed.length, kept: back });
   if (removed.length) {
     scheduleRefresh(interaction.client, war._id); // the war message counts
     schedulePanelRefresh(interaction.client, guildId);
   }
   const lines = [removed.length ? `✅ Đã gỡ báo danh của ${removed.length} người khỏi **${war.title}**: ${removed.map((id) => `<@${id}>`).join(', ')}` : 'Không còn ai cần gỡ báo danh.'];
-  if (back.size) lines.push(`Giữ lại ${back.size} người đã liên kết lại với nhân vật đang ở bang.`);
-  return interaction.editReply({ content: lines.join('\n'), allowedMentions: { parse: [] } });
+  if (back) lines.push(`Giữ lại ${back} người đã liên kết lại với nhân vật đang ở bang.`);
+  await interaction.editReply({ content: lines.join('\n'), allowedMentions: { parse: [] } });
+  await redraw(interaction, notice, 'adm:depreg:', `-# 🗑️ <@${interaction.user.id}> đã gỡ báo danh ${removed.length} người.`);
 }
 
 // adm:depmerge:<rosterId> (a select; values = Discord ids) - links the people the manager PICKED among those the notice listed under

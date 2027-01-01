@@ -400,7 +400,8 @@ describe('🔗 Ghép tên (adm:gmap*)', () => {
     const log = await press(['adm', 'game']);
     const embed = JSON.stringify(lastReply(log).embeds[0].toJSON());
     assert.match(embed, /Đã khớp: \*\*2\/4\*\*/); // Cabät by hand + Kelo by name
-    assert.match(embed, /Tên đã ghép không còn trong game/);
+    assert.match(embed, /Rời game, còn trong Discord: \*\*1\*\*/);
+    assert.doesNotMatch(embed, /Tên đã ghép không còn trong game/); // the departed person is listed once
     assert.match(embed, /Chưa khớp \(2\)/);
     const buttons = lastReply(log).components[0].toJSON().components.map((c) => c.custom_id);
     assert.ok(buttons.includes('adm:gmap'));

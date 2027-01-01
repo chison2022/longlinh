@@ -221,7 +221,7 @@ async function handle(interaction, parts) {
       }
       config = await updateConfig(interaction.guildId, { guestRoleId: values[0] || null });
       logEvent('setup', 'channel_set', { ...ixCtx(interaction), select: 'gateguestrole', set: Boolean(values[0]) });
-      note = values[0] ? '🤝 Đã lưu role khách. Bấm 📌 để bảng cổng vào hiện nút Khách.' : '🤝 Đã tắt nút Khách. Bấm 📌 để bảng cổng vào cập nhật.';
+      note = values[0] ? '🤝 Đã lưu role khách. Bấm 📌 để bảng cổng vào hiện nút Vào làm khách.' : '🤝 Đã tắt nút Vào làm khách. Bấm 📌 để bảng cổng vào cập nhật.';
       break;
     }
     case 'gateguest': // retired role selects of older /setup messages: nothing is saved, the gate view is just redrawn

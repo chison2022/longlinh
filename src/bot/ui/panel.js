@@ -119,7 +119,7 @@ function buildGnSetupView(config, note, ctx = {}) {
   const chan = new ChannelSelectMenuBuilder()
     .setCustomId('setup:gnchan')
     .setPlaceholder('Kênh liên kết tên trong game')
-    .setChannelTypes(ChannelType.GuildText);
+    .setChannelTypes(ChannelType.GuildText).setMinValues(0).setMaxValues(1);
   const gnChannel = config.gnChannelId || config.announceChannelId; // same default as 📌 Đăng tất cả
   if (gnChannel) chan.setDefaultChannels(gnChannel);
   const lines = [
@@ -143,10 +143,10 @@ function buildGnSetupView(config, note, ctx = {}) {
 // ctx.mailReady = the owner's public key is installed (anonymous letters possible).
 function buildMailSetupView(config, note, ctx = {}) {
   const inboxId = config.mailInboxChannelId || config.adminChannelId;
-  const chan = new ChannelSelectMenuBuilder().setCustomId('setup:mbchan').setPlaceholder('Kênh đặt bảng hòm thư (thành viên thấy nút gửi)').setChannelTypes(ChannelType.GuildText);
+  const chan = new ChannelSelectMenuBuilder().setCustomId('setup:mbchan').setPlaceholder('Kênh đặt bảng hòm thư (thành viên thấy nút gửi)').setChannelTypes(ChannelType.GuildText).setMinValues(0).setMaxValues(1);
   const mailChannel = config.mailChannelId || config.announceChannelId; // same default as 📌 Đăng tất cả
   if (mailChannel) chan.setDefaultChannels(mailChannel);
-  const inbox = new ChannelSelectMenuBuilder().setCustomId('setup:mbinbox').setPlaceholder('Kênh nhận thư (quản lý đọc), mặc định = kênh admin').setChannelTypes(ChannelType.GuildText);
+  const inbox = new ChannelSelectMenuBuilder().setCustomId('setup:mbinbox').setPlaceholder('Kênh nhận thư (quản lý đọc), mặc định = kênh admin').setChannelTypes(ChannelType.GuildText).setMinValues(0).setMaxValues(1);
   if (inboxId) inbox.setDefaultChannels(inboxId);
   const lines = [
     '**📮 Hòm thư góp ý**',
@@ -173,7 +173,7 @@ function buildMailSetupView(config, note, ctx = {}) {
 // logged in without the Message Content intent. (The old "card channel" eventChannelId has no picker any more: only a fallback for older events.)
 function buildEventSetupView(config, note, ctx = {}) {
   const adminId = config.eventAdminChannelId || config.adminChannelId;
-  const admin = new ChannelSelectMenuBuilder().setCustomId('setup:evadmin').setPlaceholder('Kênh quản lý sự kiện (bảng quản lý, tin thiếu người)').setChannelTypes(ChannelType.GuildText);
+  const admin = new ChannelSelectMenuBuilder().setCustomId('setup:evadmin').setPlaceholder('Kênh quản lý sự kiện (bảng quản lý, tin thiếu người)').setChannelTypes(ChannelType.GuildText).setMinValues(0).setMaxValues(1);
   if (config.eventAdminChannelId) admin.setDefaultChannels(config.eventAdminChannelId);
   const watch = new ChannelSelectMenuBuilder().setCustomId('setup:evwatch').setPlaceholder('Kênh đăng bài sự kiện (bài của quản lý ở đây được mở báo danh)').setChannelTypes(ChannelType.GuildText).setMinValues(0).setMaxValues(1);
   if (config.eventWatchChannelId) watch.setDefaultChannels(config.eventWatchChannelId);
@@ -204,10 +204,10 @@ function buildEventSetupView(config, note, ctx = {}) {
 
 // The fifth /setup screen (ctx.view === 'gate'): the new-member gate. ctx.health = gateHealth(config, guild) lines [{ ok, text }].
 function buildGateSetupView(config, note, ctx = {}) {
-  const gateChan = new ChannelSelectMenuBuilder().setCustomId('setup:gatechan').setPlaceholder('Kênh cổng vào (người mới chỉ thấy kênh này)').setChannelTypes(ChannelType.GuildText);
+  const gateChan = new ChannelSelectMenuBuilder().setCustomId('setup:gatechan').setPlaceholder('Kênh cổng vào (người mới chỉ thấy kênh này)').setChannelTypes(ChannelType.GuildText).setMinValues(0).setMaxValues(1);
   if (config.gateChannelId) gateChan.setDefaultChannels(config.gateChannelId);
   const adminId = config.gateAdminChannelId || config.adminChannelId;
-  const admin = new ChannelSelectMenuBuilder().setCustomId('setup:gateadmin').setPlaceholder('Kênh nhận yêu cầu vào bang (mặc định = kênh admin)').setChannelTypes(ChannelType.GuildText);
+  const admin = new ChannelSelectMenuBuilder().setCustomId('setup:gateadmin').setPlaceholder('Kênh nhận yêu cầu vào bang (mặc định = kênh admin)').setChannelTypes(ChannelType.GuildText).setMinValues(0).setMaxValues(1);
   if (config.gateAdminChannelId) admin.setDefaultChannels(config.gateAdminChannelId);
   else if (config.adminChannelId) admin.setDefaultChannels(config.adminChannelId);
   const stranger = new RoleSelectMenuBuilder().setCustomId('setup:gatestranger').setPlaceholder('Role người lạ (gán khi vào server, gỡ khi được duyệt). Để trống = không dùng').setMinValues(0).setMaxValues(1);
@@ -293,7 +293,9 @@ function buildVoiceSetupView(config, note, ctx = {}) {
   const chan = new ChannelSelectMenuBuilder()
     .setCustomId('setup:voicechan')
     .setPlaceholder('Kênh voice bot ngồi treo')
-    .setChannelTypes(ChannelType.GuildVoice, ChannelType.GuildStageVoice);
+    .setChannelTypes(ChannelType.GuildVoice, ChannelType.GuildStageVoice)
+    .setMinValues(0)
+    .setMaxValues(1);
   if (config.hangChannelId) chan.setDefaultChannels(config.hangChannelId);
   const lines = [
     '**🎧 Treo voice**',

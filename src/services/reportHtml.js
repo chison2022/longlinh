@@ -81,9 +81,11 @@ function readTabs(tabs) {
 }
 
 // -> the compact data the page renders (only what a view shows; no Discord ids)
+// missing: [{ name, cls }] the people who have not answered this week (the bot's 👥 Chưa đăng ký list); null = cannot be counted
+// (no member role set)
 // edit (optional, the bot's 📊 Báo cáo only): { guildId, at (ISO), people: [{ id, name, username }], ids: { game name -> Discord id },
 // notes: { game name -> note }, warKeys: [the attendance key of each BaoDanh column] } -> the page's "✏️ Sửa dữ liệu" mode
-function reportData({ guildName, when, today, tabs, classes = [], targets = {}, edit = null }) {
+function reportData({ guildName, when, today, tabs, classes = [], targets = {}, edit = null, missing = [] }) {
   const { out, headers } = readTabs(tabs);
   const members = (out.ThanhVien || []).map((r) => ({
     name: r['Tên game'], cls: r['Phái'], rank: r['Chức vụ'], days: r['Ngày trong bang'], seen: r['Online lần cuối'], status: r['Trạng thái'],
@@ -94,7 +96,7 @@ function reportData({ guildName, when, today, tabs, classes = [], targets = {}, 
   const matrix = (out.BaoDanh || []).map((r) => ({ name: r['Tên game'], cls: r['Phái'], marks: warCols.map((h) => r[h] || '') }));
   const evCols = headers.SuKien || [];
   const events = (out.SuKien || []).map((r) => ({ event: r[evCols[0]], date: r['Ngày'], status: r['Trạng thái sự kiện'], name: r['Tên game'] || r['Tên Discord'], cls: r['Phái'], answer: r['Trả lời'] }));
-  return { guild: guildName, when, today, classes, targets, members, week, wars: warCols, matrix, events, edit: edit || null };
+  return { guild: guildName, when, today, classes, targets, members, week, missing, wars: warCols, matrix, events, edit: edit || null };
 }
 
 
@@ -354,7 +356,8 @@ const apprentice = inGame.filter((m) => APPRENTICE.test(m.rank || ''));
 const unlinked = D.members.filter((m) => m.status === 'Chỉ có Discord' || m.status === 'Chưa có tên game');
 const fresh = D.members.filter((m) => m.status === 'Mới vào' || m.status === 'Quay lại');
 const off = inGame.map((m) => ({ ...m, off: daysSince(m.seen) })).filter((m) => m.off !== null && m.off >= OFF).sort((a, b) => b.off - a.off);
-const W = { join: D.week.filter((r) => r.state.startsWith('✅')), absent: D.week.filter((r) => r.state.startsWith('❌')), none: D.week.filter((r) => !r.state.startsWith('✅') && !r.state.startsWith('❌')) };
+const W = { join: D.week.filter((r) => r.state.startsWith('✅')), absent: D.week.filter((r) => r.state.startsWith('❌')), none: D.missing || [] }; // not the ⏳ rows: those include game names with no Discord
+const NO_ROLE = D.missing === null;
 // attendance per person over the last wars (the marks they could have had: not "–" = not in the guild yet)
 const MK = { V: 'V', X: 'X', '!': 'N', '–': 'D', '': 'E' };
 const att = D.matrix.map((r) => { const could = r.marks.filter((m) => m !== '–'); const went = could.filter((m) => m === 'V').length; return { ...r, could: could.length, went, miss: could.filter((m) => m === 'X' || m === '!' || m === '').length, rate: could.length ? went / could.length : null, last4: r.marks.slice(-4) }; });
@@ -651,15 +654,16 @@ const pct = (a, b) => (b ? Math.round((a / b) * 100) : 0);
 
 function overview() {
   const total = D.week.length;
+  const answered = W.join.length + W.absent.length + W.none.length;
   const wk = D.week.length ? h('div', { class: 'grid kpis' },
-    kpi(W.join.length, total, 'tham gia trận tuần này', h('div', { class: 'hint ' + (pct(W.join.length, total) >= 60 ? 'good' : 'warn') }, pct(W.join.length, total) + '% thành viên'), meter([[pct(W.join.length, total), 'var(--ok)'], [pct(W.absent.length, total), 'var(--bad)'], [pct(W.none.length, total), '#e3a008']])),
-    kpi(W.none.length, null, 'chưa báo danh', h('div', { class: 'hint warn' }, W.none.length ? 'Nhắc ở 👥 Chưa đăng ký' : 'Đủ cả'), null),
+    kpi(W.join.length, total, 'tham gia trận tuần này', h('div', { class: 'hint ' + (pct(W.join.length, total) >= 60 ? 'good' : 'warn') }, pct(W.join.length, total) + '% thành viên'), meter([[pct(W.join.length, answered), 'var(--ok)'], [pct(W.absent.length, answered), 'var(--bad)'], [pct(W.none.length, answered), '#e3a008']])),
+    kpi(NO_ROLE ? '—' : W.none.length, null, 'chưa báo danh', h('div', { class: 'hint warn' }, NO_ROLE ? 'Chưa đặt role thành viên' : W.none.length ? 'Nhắc ở 👥 Chưa đăng ký' : 'Đủ cả'), null),
     kpi(official.length, T.officialCap || 60, 'chính thức', h('div', { class: 'hint ' + (official.length >= (T.official || 50) ? 'good' : 'bad') }, official.length >= (T.official || 50) ? 'Đạt mục tiêu ' + (T.official || 50) : 'Dưới mục tiêu ' + (T.official || 50) + ', nên tuyển'), meter([[pct(official.length, T.officialCap || 60), 'var(--info)']])),
     kpi(apprentice.length, T.apprenticeCap || 20, 'học việc', null, meter([[pct(apprentice.length, T.apprenticeCap || 20), '#8a8f98']])),
     kpi(perWar.length ? Math.round(perWar.reduce((s, x) => s + pct(x.went, x.could), 0) / perWar.length) + '%' : '—', null, 'đi đánh trung bình ' + perWar.length + ' trận', null, null)
   ) : null;
   const todo = h('div', { class: 'panel' }, h('h2', null, 'Cần xử lý'), h('div', { class: 'todo' },
-    group('Chưa báo danh trận tuần này', W.none.length, 't-warn', 'Thành viên có role mà chưa bấm Tham gia hay Vắng.', W.none.map((r) => chip(r.name, r.cls))),
+    group('Chưa báo danh trận tuần này', NO_ROLE ? '—' : W.none.length, 't-warn', NO_ROLE ? 'Chưa đặt role thành viên trong /setup nên không đếm được.' : 'Thành viên có role mà chưa bấm Tham gia hay Vắng.', W.none.map((r) => chip(r.name, r.cls))),
     group('Hay vắng gần đây', unreliable.length, 't-bad', 'Vắng hoặc không đi ít nhất 2 trong 4 trận gần nhất.', unreliable.map((a) => chip(a.name, a.cls, a.went + '/' + a.could))),
     group('Off game lâu', off.length, 't-bad', 'Online lần cuối từ ' + OFF + ' ngày trở lên (theo danh sách game mới nhất).', off.map((m) => chip(m.name, m.cls, m.off + ' ngày'))),
     group('Chưa ghép tên game ↔ Discord', unlinked.length, 't-warn', 'Ghép ở 🎮 Thành viên game → 🔗 Ghép tên.', unlinked.map((m) => chip(m.name || m.discord, m.cls, m.status === 'Chỉ có Discord' ? 'chỉ Discord' : 'chưa có tên game'))),
@@ -757,10 +761,10 @@ function weekView() {
   if (!D.week.length) return [head('Tuần này'), h('div', { class: 'panel empty' }, 'Chưa có trận nào.')];
   const col = (title, list, toneCls, by) => h('div', { class: 'panel' }, h('h2', null, title, ' ', h('span', { class: 'tag ' + toneCls }, list.length)), h('div', { class: 'list' }, list.length ? list.map((r) => h('div', { class: 'li' }, icon(r.cls), h('span', null, r.name), h('span', { class: 'r' }, by(r)))) : h('div', { class: 'empty' }, 'Không có ai.')));
   const byClass = (a, b) => String(a.cls).localeCompare(String(b.cls), 'vi') || String(a.name).localeCompare(String(b.name), 'vi');
-  return [head('Trận tuần này', W.join.length + ' tham gia · ' + W.absent.length + ' vắng · ' + W.none.length + ' chưa báo'), h('div', { class: 'cols3' },
+  return [head('Trận tuần này', W.join.length + ' tham gia · ' + W.absent.length + ' vắng · ' + (NO_ROLE ? '—' : W.none.length) + ' chưa báo'), h('div', { class: 'cols3' },
     col('Tham gia', [...W.join].sort(byClass), 't-ok', (r) => [r.cls, r.role].filter(Boolean).join(' · ')),
     col('Vắng', W.absent, 't-bad', (r) => r.cls || ''),
-    col('Chưa báo danh', W.none, 't-warn', (r) => r.cls || ''))];
+    NO_ROLE ? h('div', { class: 'panel' }, h('h2', null, 'Chưa báo danh'), h('div', { class: 'why' }, 'Chưa đặt role thành viên trong /setup nên không đếm được.')) : col('Chưa báo danh', W.none, 't-warn', (r) => r.cls || ''))];
 }
 
 function attendanceView() {

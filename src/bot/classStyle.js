@@ -205,4 +205,5 @@ module.exports = {
   invalidateClassStyles,
   clearClassStyles,
   editReplyWithEmojiFallback,
+  isInvalidFormBody,
 };

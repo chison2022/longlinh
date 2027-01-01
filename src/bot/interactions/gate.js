@@ -16,7 +16,7 @@ const { isAdmin, memberRoleIds } = require('../permissions');
 const { availability, nameOf } = require('./gameName');
 const { checkRoles, failureLine, roleLabel, roleProblem, PROBLEM_TEXT } = require('../gateRoles');
 const { discordTs } = require('../../utils/time');
-const { stylesOf, styleOf, editReplyWithEmojiFallback } = require('../classStyle');
+const { stylesOf, styleOf, editReplyWithEmojiFallback, invalidateClassStyles, isInvalidFormBody } = require('../classStyle');
 const { invalidateGameNames } = require('../gameNames');
 const { schedulePanelRefresh } = require('../refresher');
 const { messageTexts } = require('../ui/departNotice');
@@ -31,7 +31,7 @@ const ALREADY_MEMBER = '✅ Bạn đã là thành viên bang.';
 const ROSTER_CHANGED = 'Danh sách game vừa cập nhật. Nhập lại tên nhân vật.';
 const LIST_GONE = 'Bước này đã đổi. Bấm ⌨️ Nhập tên nhân vật để tiếp tục.';
 const LOADING = '⏳ Bot đang tải danh sách thành viên Discord, thử lại sau ít giây.';
-const GUEST_GONE_NOW = '🤝 Nút Khách đang tắt, hãy nhờ quản lý.';
+const GUEST_GONE_NOW = '🤝 Nút Vào làm khách đang tắt, hãy nhờ quản lý.';
 const GUEST_GONE = '🚶 Lối vào khách đang tắt. Muốn vào bang thì bấm ⚔️ Xin vào bang ở kênh cổng vào.';
 const ALREADY_GUEST = '🤝 Bạn đã là khách của server.';
 const GUEST_DONE = '🤝 Bạn đã vào server với vai trò khách.';
@@ -380,7 +380,14 @@ async function openJoinForm(interaction) {
     clearTimeout(timer); // a check that answered in time must not leave the 1.5 s timer behind
   }
   if (block) return say(block);
-  return interaction.showModal(ui.joinModal({ classes: config.classes, draft: draftOf(interaction) }));
+  const form = { classes: config.classes, draft: draftOf(interaction), styles: stylesOf(interaction.guild, config) };
+  try {
+    return await interaction.showModal(ui.joinModal(form));
+  } catch (err) {
+    if (!isInvalidFormBody(err)) throw err; // Discord refused an option emoji: the form still opens, without them
+    invalidateClassStyles(interaction.guildId);
+    return interaction.showModal(ui.joinModal({ ...form, noEmoji: true }));
+  }
 }
 
 async function onJoinSubmit(interaction) {
