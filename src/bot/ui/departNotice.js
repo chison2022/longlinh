@@ -38,7 +38,7 @@ function joinedText(joined, warTitle) {
   if (!joined || !joined.length) return '';
   const shown = joined.slice(0, MAX_LINES).map((id) => `<@${id}>`).join(', ');
   const rest = joined.length > MAX_LINES ? ` … +${joined.length - MAX_LINES}` : '';
-  return `⚠️ **Vẫn đang báo danh Tham gia**${warTitle ? ` trận ${safeName(warTitle)}` : ''} (${joined.length}): ${shown}${rest}\n-# Đã rời bang thật thì bấm 🗑️ Gỡ báo danh.`;
+  return `${JOINED_HEAD}${warTitle ? ` trận ${safeName(warTitle)}` : ''} (${joined.length}): ${shown}${rest}\n-# Đã rời bang thật thì bấm 🗑️ Gỡ báo danh.`;
 }
 
 // The "registrations removed automatically" section of `removed` ids ('' without anybody).
@@ -109,6 +109,34 @@ function buildDepartDone({ texts, adminId, at = new Date() }) {
   return v2Payload([container]);
 }
 
+const JOINED_HEAD = '⚠️ **Vẫn đang báo danh Tham gia**';
+
+// The notice after 🗑️ Gỡ báo danh / 🔗 Gỡ liên kết: the button that was used goes, `note` says what it did and the "still
+// registered" section is redrawn for `joined` (who still is; none -> the section and its 🗑️ button go too).
+// container: the notice's container as JSON (message.components[0].toJSON()). An earlier note of the same button is replaced.
+// -> the edit payload.
+function buildDepartAfter({ container, used, note, joined, warTitle = '' }) {
+  const TEXT = 10;
+  const SEPARATOR = 14;
+  const ROW = 1;
+  const drop = new Set([used, ...(joined.length ? [] : ['adm:depreg:'])]);
+  const out = [];
+  let row = null;
+  const head = note.slice(0, note.indexOf(' ', 3)); // "-# 🔗"
+  for (const c of container.components) {
+    if (c.type === TEXT && c.content.startsWith(head)) continue;
+    if (c.type === TEXT && c.content.startsWith(JOINED_HEAD)) {
+      if (joined.length) out.push({ ...c, content: joinedText(joined, warTitle) });
+      else if (out.length && out[out.length - 1].type === SEPARATOR) out.pop();
+    } else if (c.type === ROW && c.components.some((b) => String(b.custom_id).startsWith('adm:depok:'))) {
+      row = { ...c, components: c.components.filter((b) => ![...drop].some((id) => String(b.custom_id).startsWith(id))) };
+      out.push(row);
+    } else out.push(c);
+  }
+  out.splice(row ? out.indexOf(row) : out.length, 0, { type: TEXT, content: note });
+  return v2Payload([{ ...container, components: out }]);
+}
+
 // Text of every Text Display of a message (Container -> children), in order; buttons and rows have no `content`.
 function messageTexts(message) {
   const out = [];
@@ -121,4 +149,4 @@ function messageTexts(message) {
   return out;
 }
 
-module.exports = { buildDepartNotice, buildDepartDone, messageTexts, noticeParts, MAX_LINES, MAX_MERGE, TITLE };
+module.exports = { buildDepartNotice, buildDepartDone, buildDepartAfter, messageTexts, noticeParts, MAX_LINES, MAX_MERGE, TITLE };

@@ -5,6 +5,7 @@
 // The member menu of step b) is a StringSelect adm:gmapu:<index>:<ver> (value = Discord id); the search is a UserSelect with the same id.
 const { ActionRowBuilder, ButtonBuilder, ButtonStyle, StringSelectMenuBuilder, UserSelectMenuBuilder, escapeMarkdown } = require('discord.js');
 const { truncate } = require('./common');
+const { styleOf, optionEmoji } = require('../classStyle');
 
 const PAGE_SIZE = 25; // options of a Discord select
 const NAME_HALF = 44; // each side of "game ⇄ discord" in an option label (the label limit is 100)
@@ -27,7 +28,7 @@ const clampPage = (page, pages) => Math.min(Math.max(Number(page) || 0, 0), Math
 // candidates = [{ id, name, username, score }] the Discord members not matched / paired yet, most similar to the picked name first;
 // mpage = page of that menu; search = show the Discord member search (UserSelect) instead of the menu;
 // ver = version of `roster` (see rosterVersion), carried in the customIds.
-function buildMapView({ roster, match, suggestions = [], mappings = new Map(), nameOf = (id) => id, page = 0, pick = null, candidates = [], mpage = 0, search = false, note = null, ver = '0' }) {
+function buildMapView({ roster, match, suggestions = [], mappings = new Map(), nameOf = (id) => id, page = 0, pick = null, candidates = [], mpage = 0, search = false, note = null, ver = '0', styles = null }) {
   const rows = [];
   const lines = ['🔗 **Ghép tên game ⇄ Discord**'];
   if (note) lines.push(note);
@@ -105,7 +106,8 @@ function buildMapView({ roster, match, suggestions = [], mappings = new Map(), n
           .addOptions(
             onPage.map((g) => {
               const about = [g.className, g.rank].filter(Boolean).join(' · ');
-              return { label: truncate(g.name, 100), value: String(indexOf.get(g)), ...(about ? { description: truncate(about, 100) } : {}) };
+              const emoji = styles && g.className ? optionEmoji(styleOf(styles, g.className)) : undefined;
+              return { label: truncate(g.name, 100), value: String(indexOf.get(g)), ...(about ? { description: truncate(about, 100) } : {}), ...(emoji ? { emoji } : {}) };
             })
           )
       )

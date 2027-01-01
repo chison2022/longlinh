@@ -6,6 +6,9 @@ const gameRoster = require('../src/services/gameRosterService');
 const departure = require('../src/services/departureService');
 const guildConfigService = require('../src/services/guildConfigService');
 const refresher = require('../src/bot/refresher');
+const warService = require('../src/services/warService');
+const regService = require('../src/services/registrationService');
+const memberStore = require('../src/services/members');
 const { clearMemberCache } = require('../src/bot/memberCache');
 const { sid, vn } = require('./helpers');
 
@@ -273,6 +276,72 @@ describe('adm:depok / adm:depunlink', () => {
     await adminHandler.handle(i, ['adm', 'depunlink', R1._id]);
     assert.deepEqual(removed, [[GUILD, [sid(2), sid(5)]]]);
     assert.match(last(log, 'editReply'), /Không tải đủ danh sách/);
+  });
+
+  // ---- the notice follows its buttons ----
+  const warId = 'd'.repeat(24);
+  const joinedNotice = (joined) => {
+    const built = buildDepartNotice({ rosterId: R1._id, importedAt: R1.importedAt, departed: [{ discordId: sid(2), gameName: 'Gone1', source: 'admin' }], joined, warTitle: 'Trận T7' });
+    const message = { components: built.components.map((c) => new ContainerComponent(c.toJSON())), edits: [] };
+    message.edit = async (payload) => message.edits.push(payload);
+    return message;
+  };
+  const warSetup = (regs) => {
+    let current = regs;
+    mock.method(warService, 'getEvent', async () => ({ _id: warId, title: 'Trận T7' }));
+    mock.method(warService, 'getCurrentEvent', async () => ({ _id: warId, title: 'Trận T7' }));
+    mock.method(regService, 'listRegistrations', async () => current.map((discordId) => ({ discordId, status: 'join' })));
+    mock.method(regService, 'removeRegistrations', async (id, list) => {
+      current = current.filter((x) => !list.includes(x));
+      return list;
+    });
+    mock.method(memberStore, 'listMembers', async () => []);
+    notice = { ...notice, warId, joined: regs };
+  };
+
+  it('🗑️ Gỡ báo danh: the "still registered" section and its button go, ✅ and 🔗 stay, a line says who did it', async () => {
+    warSetup([sid(2)]);
+    const message = joinedNotice([sid(2)]);
+    const { i } = interaction({ message });
+    await adminHandler.handle(i, ['adm', 'depreg', R1._id]);
+    const text = JSON.stringify(message.edits[0].components);
+    assert.ok(!text.includes('Vẫn đang báo danh') && !text.includes('adm:depreg:'));
+    assert.ok(text.includes('adm:depok:') && text.includes('adm:depunlink:') && text.includes('Gone1'));
+    assert.match(text, new RegExp(`<@${sid(900)}> đã gỡ báo danh 1 người`));
+    assert.deepEqual(message.edits[0].allowedMentions, { parse: [] });
+    assert.equal(message.edits[0].flags, MessageFlags.IsComponentsV2);
+  });
+
+  it('🔗 Gỡ liên kết: its button goes; people still registered keep their section and 🗑️ button', async () => {
+    warSetup([sid(2)]);
+    const message = joinedNotice([sid(2)]);
+    const { i } = interaction({ message });
+    await adminHandler.handle(i, ['adm', 'depunlink', R1._id]);
+    const text = JSON.stringify(message.edits[0].components);
+    assert.ok(!text.includes('adm:depunlink:'));
+    assert.ok(text.includes('Vẫn đang báo danh') && text.includes('adm:depreg:'));
+    assert.match(text, /đã gỡ liên kết 2 người/);
+  });
+
+  it('an incomplete member list keeps 🔗, and a second press replaces its note', async () => {
+    warSetup([sid(2)]);
+    fetchFails = true;
+    const message = joinedNotice([sid(2)]);
+    await adminHandler.handle(interaction({ message }).i, ['adm', 'depunlink', R1._id]);
+    message.components = message.edits[0].components.map((c) => new ContainerComponent(c));
+    await adminHandler.handle(interaction({ message }).i, ['adm', 'depunlink', R1._id]);
+    const text = JSON.stringify(message.edits[1].components);
+    assert.ok(text.includes('adm:depunlink:'));
+    assert.equal(text.split('đã gỡ liên kết').length - 1, 1);
+  });
+
+  it('a war that is over: the old section and its 🗑️ button go', async () => {
+    warSetup([sid(2)]);
+    mock.method(warService, 'getCurrentEvent', async () => null);
+    const message = joinedNotice([sid(2)]);
+    await adminHandler.handle(interaction({ message }).i, ['adm', 'depreg', R1._id]);
+    const text = JSON.stringify(message.edits[0].components);
+    assert.ok(!text.includes('Vẫn đang báo danh') && !text.includes('adm:depreg:'));
   });
 
   // ---- adm:depmerge ----

@@ -6,7 +6,10 @@ const defaults = require('../../../config/defaults');
 const feed = require('../../services/reportFeed');
 const { loadFeedData } = require('../../services/reportData');
 const { buildReportHtml } = require('../../services/reportHtml');
-const { memberInfo, tracked } = require('../../services/rosterService');
+const { memberInfo, tracked, groupUnregistered } = require('../../services/rosterService');
+const gameRoster = require('../../services/gameRosterService');
+const memberStore = require('../../services/members');
+const { plainClass } = require('../../services/lineupStyle');
 const { notesOf } = require('../../services/reportChanges');
 const { targetOf } = require('../../services/headcountService');
 const { ensureMembers, MEMBERS_WARNING } = require('../memberCache');
@@ -55,6 +58,20 @@ const targetsOf = (config) => ({
   needs: [defaults.healerClass, defaults.tankClass],
 });
 
+// Who has not answered this week: the very list behind 👥 Chưa đăng ký (members with a role, no answer), so both places give the
+// same number. Each is named by the linked game name when there is one. [] without a war; null without a member role (👥 Chưa đăng
+// ký cannot count then either).
+async function missingOf({ guildId, config, infos, data }) {
+  if (!data.week) return [];
+  if (!config.memberRoleId) return null;
+  const saved = await memberStore.listMembers(guildId, 'm.class_name is not null');
+  const answered = data.week.regs.map((r) => r.discordId);
+  const { groups } = groupUnregistered(infos, answered, config, new Map(saved.map((s) => [s.discordId, s.className])));
+  const gameNames = data.match ? gameRoster.gameNameMap(data.match) : new Map(); // no game roster imported yet
+  const discordNames = new Map(infos.map((i) => [i.id, i.name]));
+  return groups.flatMap((g) => g.ids.map((id) => ({ name: gameNames.get(id) || discordNames.get(id), cls: g.className ? plainClass(g.className) : '' })));
+}
+
 const importRow = () => new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('adm:rimp').setLabel('📥 Nạp thay đổi').setStyle(ButtonStyle.Primary));
 
 async function onReport(interaction, config, { fetchFn = globalThis.fetch, now = new Date() } = {}) {
@@ -73,6 +90,7 @@ async function onReport(interaction, config, { fetchFn = globalThis.fetch, now =
       tabs: tabs.map((t) => ({ title: t.title, header: t.header, rows: t.rows })),
       classes,
       targets: targetsOf(config),
+      missing: await missingOf({ guildId: interaction.guildId, config, infos, data }),
       edit,
     });
     const file = new AttachmentBuilder(Buffer.from(html, 'utf8'), { name: fileNameOf(now) });
@@ -87,4 +105,4 @@ async function onReport(interaction, config, { fetchFn = globalThis.fetch, now =
   }
 }
 
-module.exports = { onReport, editBlock, fileNameOf, stamps, targetsOf, TEXTS };
+module.exports = { missingOf, onReport, editBlock, fileNameOf, stamps, targetsOf, TEXTS };

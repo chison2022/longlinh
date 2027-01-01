@@ -391,6 +391,7 @@ describe('the /setup 🚪 Cổng vào sub-view and its health checks', () => {
     const withGuest = buildSetupView({ ...config, guestRoleId: 'r-guest' }, null, { view: 'gate', guild, health: gateHealth({ ...config, guestRoleId: 'r-guest' }, guild) });
     assert.match(withGuest.content, /🤝 Vào làm khách: \*\*BẬT\*\* .*<@&r-guest>/);
     assert.match(withGuest.content, /Role \*\*Khách\*\*: <@&r-guest>/);
+    assert.match(withGuest.content, /người bấm 🤝 Vào làm khách tự nhận/);
     assert.deepEqual(assertMessage(withGuest).rows[3].components[0].default_values, [{ id: 'r-guest', type: 'role' }]);
     const off = buildSetupView({ ...config, gateEnabled: false, gateChannelId: null }, null, { view: 'gate', guild });
     const offRows = assertMessage(off).rows;
@@ -614,6 +615,29 @@ describe('gate:guest / gate:swguest / gate:tg: the guest path is gone', () => {
 // ---------- member flow ----------
 
 describe('gate:member', () => {
+  it('a form Discord rejects (an emoji it will not take) opens again without emojis; other errors are not retried', async () => {
+    const w = world();
+    const { i } = interactionOf(w);
+    const shown = [];
+    i.showModal = async (m) => {
+      shown.push(m.toJSON());
+      if (shown.length === 1) throw Object.assign(new Error('Invalid Form Body'), { code: 50035 });
+    };
+    await gate.handle(i, ['gate', 'member']);
+    assert.equal(shown.length, 2);
+    assert.ok(shown[0].components[2].component.options.some((o) => o.emoji));
+    assert.ok(shown[1].components[2].component.options.every((o) => !o.emoji));
+
+    let tries = 0;
+    const other = interactionOf(world()).i;
+    other.showModal = async () => {
+      tries++;
+      throw Object.assign(new Error('Unknown interaction'), { code: 10062 });
+    };
+    await gate.handle(other, ['gate', 'member']).catch(() => {});
+    assert.equal(tries, 1);
+  });
+
   it('opens ONE form at once (name, in-game ID, class select): no step message, no roster name shown', async () => {
     const w = world();
     const { i, log } = interactionOf(w);
@@ -1222,7 +1246,7 @@ describe('🤝 Khách: the self-serve guest path', () => {
     config.gateEnabled = true;
     config.features = { ...(config.features || {}), gate: true };
     config.guestRoleId = null;
-    assert.match(last((await click(w, 'gyes', { user: sid(6104) })).log).content, /Nút Khách đang tắt/);
+    assert.match(last((await click(w, 'gyes', { user: sid(6104) })).log).content, /Nút Vào làm khách đang tắt/);
     assert.deepEqual(w.rec.roleCalls, []);
   });
   it('a guest role the bot cannot hand out (above the bot, or a privileged role) is never given', async () => {

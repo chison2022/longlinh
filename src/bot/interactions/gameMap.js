@@ -9,6 +9,7 @@ const { memberInfo, isStranger } = require('../../services/rosterService');
 const { getConfigOrDefault } = require('../../services/guildConfigService');
 const { ensureMembers, MEMBERS_WARNING } = require('../memberCache');
 const { buildMapView } = require('../ui/gameMap');
+const { stylesOf, editReplyWithEmojiFallback } = require('../classStyle');
 const { schedulePanelRefresh } = require('../refresher');
 const { truncate } = require('../ui/common');
 const { escapeMarkdown } = require('discord.js');
@@ -42,7 +43,8 @@ async function render(interaction, { page = 0, pick = null, mpage = 0, search = 
   const names = new Map(data.infos.map((i) => [i.id, i.name]));
   const nameOf = (id) => names.get(id) || `<${id}>`;
   const totalLine = totals ? `📊 Đã khớp **${data.match.matched.length}/${data.roster.members.length}**` : null;
-  const view = buildMapView({
+  const styles = stylesOf(interaction.guild, await getConfigOrDefault(interaction.guildId));
+  const args = {
     roster: data.roster.members,
     match: data.match,
     suggestions: gameRoster.suggestPairs(data.match.gameOnly, data.match.discordOnly),
@@ -55,8 +57,8 @@ async function render(interaction, { page = 0, pick = null, mpage = 0, search = 
     mpage,
     search,
     note: [note, totalLine, data.complete ? null : MEMBERS_WARNING].filter(Boolean).join('\n') || null,
-  });
-  return interaction.editReply(view);
+  };
+  return editReplyWithEmojiFallback(interaction, (noEmoji) => buildMapView({ ...args, styles: noEmoji ? null : styles }));
 }
 
 // The Discord member `id` as { id, name } when the pair may be saved (a real, non-bot member), else null.

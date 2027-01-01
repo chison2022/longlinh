@@ -136,7 +136,7 @@ function gateHealth(config, guild) {
   if (config.guestRoleId) {
     const problem = me ? roleProblem(guild, config.guestRoleId, config, 'guest') : null;
     if (problem && problem !== 'no_manage_roles') lines.push({ ok: false, text: `Role **Khách** <@&${config.guestRoleId}>: ${PROBLEM_TEXT[problem]}.` });
-    else lines.push({ ok: true, text: `Role **Khách**: <@&${config.guestRoleId}> (người bấm 🤝 Khách tự nhận, không cần duyệt)` });
+    else lines.push({ ok: true, text: `Role **Khách**: <@&${config.guestRoleId}> (người bấm 🤝 Vào làm khách tự nhận, không cần duyệt)` });
   }
 
   if (config.gateChannelId) {

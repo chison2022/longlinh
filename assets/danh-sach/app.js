@@ -185,6 +185,10 @@
         setValue(row, field, raw);
       }
       input.classList.toggle('changed', changed(row.key, field));
+      if (field === 'className') {
+        input.parentElement.style.setProperty('--c', classOf(raw).color);
+        chips();
+      }
       stats();
     });
     return input;
@@ -232,10 +236,11 @@
     const count = new Map();
     for (const r of allRows()) count.set(r.className, (count.get(r.className) || 0) + 1);
     const names = [...Object.keys(classes), ...[...count.keys()].filter((n) => n && !classes[n])];
+    if (view.cls && !names.includes(view.cls)) names.push(view.cls);
     for (const name of names) {
-      if (!count.get(name)) continue;
+      if (!count.get(name) && view.cls !== name) continue; // the chosen filter stays, so it can be switched off
       const c = classOf(name);
-      const b = el('button', { class: 'chip', type: 'button', style: `--c:${c.color}`, 'aria-pressed': String(view.cls === name) }, c.icon ? el('img', { src: c.icon, alt: '' }) : null, name, el('span', { class: 'n' }, String(count.get(name))));
+      const b = el('button', { class: 'chip', type: 'button', style: `--c:${c.color}`, 'aria-pressed': String(view.cls === name) }, c.icon ? el('img', { src: c.icon, alt: '' }) : null, name, el('span', { class: 'n' }, String(count.get(name) || 0)));
       b.addEventListener('click', () => {
         view.cls = view.cls === name ? '' : name;
         render();

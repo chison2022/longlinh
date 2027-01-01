@@ -138,7 +138,7 @@ function sendModal(token, classIndex) {
 
 // The ONE join form: character name, in-game ID, class (a select inside the modal). draft = what the member typed last time
 // ({ name, uid, classIndex }) so ✏️ Sửa lại reopens it filled in. classes = config.classes (a select holds 25 options at most).
-function joinModal({ classes, draft = null }) {
+function joinModal({ classes, draft = null, styles = null, noEmoji = false }) {
   const d = draft || {};
   const name = new TextInputBuilder().setCustomId('name').setStyle(TextInputStyle.Short).setRequired(true).setMaxLength(32).setPlaceholder('Tên như trong game');
   if (d.name) name.setValue(truncate(d.name, 32));
@@ -150,7 +150,12 @@ function joinModal({ classes, draft = null }) {
     .setMinValues(1)
     .setMaxValues(1)
     .setRequired(true)
-    .addOptions(classes.slice(0, 25).map((c, i) => ({ label: truncate(plainClass(c) || c, 100), value: String(i), default: d.classIndex === i })));
+    .addOptions(
+      classes.slice(0, 25).map((c, i) => {
+        const emoji = noEmoji ? undefined : optionEmoji(styleOf(styles, c));
+        return { label: truncate(plainClass(c) || c, 100), value: String(i), default: d.classIndex === i, ...(emoji ? { emoji } : {}) };
+      })
+    );
   return new ModalBuilder()
     .setCustomId('gate:join')
     .setTitle('Xin vào bang')

@@ -114,7 +114,9 @@ function buildEmbed(data, config, styles) {
   if (match.gameOnly.length) lines.push(`🔤 Chưa khớp (${match.gameOnly.length}): ${list(match.gameOnly.map((m) => esc(m.name)), 10, 600)}`);
   lines.push(`💬 Người Discord chưa khớp: **${match.discordOnly.length}**`);
   if (data.departed && data.departed.length) lines.push(`🚪 Rời game, còn trong Discord: **${data.departed.length}** — ${list(data.departed.map((d) => `${esc(d.gameName)} ⇄ <@${d.discordId}>`), 5, 400)}`);
-  if (match.stale.length) lines.push(`⚠️ Tên đã ghép không còn trong game (${match.stale.length}): ${list(match.stale.map((s) => `${esc(s.gameName)} ⇄ <@${s.discordId}>`), 5, 400)}`);
+  const departedIds = new Set((data.departed || []).map((d) => d.discordId)); // already on the 🚪 line
+  const stale = match.stale.filter((s) => !departedIds.has(s.discordId));
+  if (stale.length) lines.push(`⚠️ Tên đã ghép không còn trong game (${stale.length}): ${list(stale.map((s) => `${esc(s.gameName)} ⇄ <@${s.discordId}>`), 5, 400)}`);
   if (match.uncached.length) lines.push(`⏳ Đã ghép, bot chưa thấy (${match.uncached.length}): ${list(match.uncached.map((s) => `${esc(s.gameName)} ⇄ <@${s.discordId}>`), 5, 400)}`);
   if (match.gameOnly.length || match.discordOnly.length) lines.push('-# 🔗 Ghép tên để khớp tay.');
   embed.addFields({ name: 'Đối chiếu Discord', value: clip(lines.join('\n')) });
